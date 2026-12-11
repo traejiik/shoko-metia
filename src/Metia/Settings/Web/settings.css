@@ -1,0 +1,924 @@
+:root {
+  color-scheme: dark;
+  --panel-background: #2c333e;
+  --panel-background-alt: #282e38;
+  --panel-border: #21242b;
+  --panel-text: #cfd8e3;
+  --panel-text-primary: #44a3ff;
+  --panel-text-important: #10c469;
+  --panel-text-warning: #f9c851;
+  --panel-text-danger: #ff6c6c;
+  --panel-input: #1e2027;
+  --panel-toggle-background: #85c3ff1a;
+  --panel-toggle-background-alt: #282e38;
+  --panel-toggle-background-hover: #bacfe41a;
+  --panel-toggle-text: #a9d5ff;
+  --panel-toggle-text-alt: #cfd8e3;
+  --button-primary: #44a3ff;
+  --button-primary-border: #21242b;
+  --button-primary-hover: #64b3ff;
+  --button-primary-text: #010f1c;
+  --button-secondary: #353d4a;
+  --button-secondary-border: #282c34;
+  --button-secondary-hover: #404a59;
+  --button-secondary-text: #cfd8e3;
+  --button-danger: #ff6c6c;
+  --button-danger-border: #21242b;
+  --button-danger-hover: #fa7676;
+  --button-danger-text: #010f1c;
+  /* Defaults are Shoko Gray's; inside Shoko, inheritParentTheme copies the active theme over all of these. */
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  padding: 1.5rem;
+  font-family: var(--shoko-font, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif);
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  color: var(--panel-text);
+  background: var(--panel-background-alt);
+}
+
+body.embedded { background: transparent; }
+
+html.embedded-autoresize,
+html.embedded-autoresize body {
+  overflow-y: hidden;
+}
+
+.container {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+main.container {
+  max-width: 76rem;
+  margin: 0 auto;
+}
+
+#settings-form {
+  width: 100%;
+  max-width: 44rem;
+}
+
+.page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.page-title {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 500;
+}
+
+.page-subtitle {
+  margin: 0.15rem 0 0;
+  font-size: 0.85rem;
+  opacity: 0.75;
+}
+
+.dirty-badge {
+  font-size: 0.75rem;
+  font-weight: 500;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid var(--panel-text-warning);
+  color: var(--panel-text-warning);
+  white-space: nowrap;
+}
+
+.card {
+  background: var(--panel-background);
+  border: 1px solid var(--panel-border);
+  border-radius: 0.5rem;
+  padding: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+/* Section titles as Shoko's SettingsSection draws them: its semibold (500) in plain panel text, a step above the
+   body-weight (400) labels of the settings under them. */
+.card-title {
+  margin: 0;
+  font-size: 1.0625rem;
+  font-weight: 500;
+  color: var(--panel-text);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.field-label {
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+
+.field-desc {
+  margin: 0;
+  font-size: 0.8rem;
+  opacity: 0.75;
+}
+
+.input-row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: stretch;
+}
+
+input[type="text"],
+input[type="url"],
+input[type="number"],
+input[type="password"],
+select,
+textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 0.55rem 0.75rem;
+  border-radius: 0.375rem;
+  border: 1px solid var(--panel-border);
+  background: var(--panel-input);
+  color: var(--panel-text);
+  font-size: 0.875rem;
+  font-family: inherit;
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  outline: 2px solid var(--panel-text-primary);
+  outline-offset: -1px;
+}
+
+.field-error {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--panel-text-danger);
+}
+
+.toggle-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.toggle-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: 0.375rem;
+  background: var(--panel-background-alt);
+  border: 1px solid var(--panel-border);
+  cursor: pointer;
+}
+
+.toggle-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.toggle-name {
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+
+.toggle-desc {
+  font-size: 0.78rem;
+  opacity: 0.75;
+}
+
+.toggle-item input[type="checkbox"] {
+  flex-shrink: 0;
+  width: 1.15rem;
+  height: 1.15rem;
+  margin-top: 0.15rem;
+  accent-color: var(--button-primary);
+  cursor: pointer;
+}
+
+.banner {
+  padding: 0.75rem 1rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--panel-border);
+  background: var(--panel-background);
+  font-size: 0.875rem;
+}
+
+.banner-title {
+  font-weight: 500;
+  margin: 0 0 0.25rem;
+}
+
+.banner-list {
+  margin: 0.35rem 0 0 1.1rem;
+  padding: 0;
+}
+
+.banner.theme-important {
+  border-color: var(--panel-text-important);
+  color: var(--panel-text-important);
+}
+
+.banner.theme-warning {
+  border-color: var(--panel-text-warning);
+  color: var(--panel-text-warning);
+}
+
+.banner.theme-danger {
+  border-color: var(--panel-text-danger);
+  color: var(--panel-text-danger);
+}
+
+.banner.theme-primary {
+  border-color: var(--panel-text-primary);
+  color: var(--panel-text-primary);
+}
+
+.actions-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.btn-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+button {
+  border: 1px solid var(--panel-border);
+  border-radius: 0.375rem;
+  padding: 0.5rem 0.9rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background-color 0.15s ease, opacity 0.15s ease;
+}
+
+button:focus-visible {
+  outline: 2px solid var(--panel-text-primary);
+  outline-offset: 2px;
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  border-color: var(--button-primary-border);
+  background: var(--button-primary);
+  color: var(--button-primary-text);
+}
+
+.btn-primary:hover:not(:disabled) { background: var(--button-primary-hover); }
+
+.btn-secondary {
+  border-color: var(--button-secondary-border);
+  background: var(--button-secondary);
+  color: var(--button-secondary-text);
+}
+
+.btn-secondary:hover:not(:disabled) { background: var(--button-secondary-hover); }
+
+.btn-warning {
+  background: var(--button-secondary);
+  color: var(--panel-text-warning);
+  border-color: var(--panel-text-warning);
+}
+
+.btn-warning:hover:not(:disabled) { background: var(--button-secondary-hover); }
+
+.btn-danger {
+  border-color: var(--button-danger-border);
+  background: var(--button-danger);
+  color: var(--button-danger-text);
+}
+
+.btn-danger:hover:not(:disabled) { background: var(--button-danger-hover); }
+
+.confirm-box {
+  padding: 0.75rem 1rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--panel-text-warning);
+  background: var(--panel-background);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-size: 0.875rem;
+}
+
+/* The tabs belong to the header: the tab bar's rule is the only divider, close under the subtitle. */
+.tab-bar {
+  display: flex;
+  gap: 0.25rem;
+  margin-top: -0.5rem;
+  border-bottom: 1px solid var(--panel-border);
+}
+
+.tab-btn {
+  background: transparent;
+  color: var(--panel-text);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0.375rem 0.375rem 0 0;
+}
+
+.tab-btn[aria-selected="true"] {
+  color: var(--panel-text-primary);
+  border-bottom-color: var(--panel-text-primary);
+}
+
+textarea {
+  resize: vertical;
+  line-height: 1.4;
+}
+
+textarea.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 0.8rem;
+}
+
+/* ---- Templates tab ----------------------------------------------------------------------------------- */
+
+.templates-panel {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  min-width: 0;
+}
+
+.template-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.75rem 1.5rem;
+}
+
+.card-picker {
+  flex: 1 1 14rem;
+  max-width: 20rem;
+}
+
+/* Visual / Raw JSON: two real toggle buttons on a track, with a thumb that slides under the pressed one.
+   Coloured with the toggle variables Shoko's own pill toggles use, so a theme styles both alike. */
+.segmented {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--panel-border);
+  border-radius: 0.5rem;
+  background: var(--panel-toggle-background-alt);
+  isolation: isolate;
+}
+
+.segmented-thumb {
+  position: absolute;
+  z-index: 0;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: calc((100% - 10px) / 2);
+  border-radius: 0.375rem;
+  background: var(--panel-toggle-background);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+  transition: transform 0.22s cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+/* One button width plus the gap. Percentages here are of the thumb itself. */
+.segmented:has(.segmented-btn:last-of-type[aria-pressed="true"]) .segmented-thumb {
+  transform: translateX(calc(100% + 4px));
+}
+
+.segmented-btn {
+  position: relative;
+  z-index: 1;
+  min-width: 6.5rem;
+  padding: 0.4rem 1rem;
+  border: 0;
+  border-radius: 0.375rem;
+  background: transparent;
+  color: var(--panel-toggle-text-alt);
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.segmented-btn[aria-pressed="false"]:hover:not(:disabled) { background: var(--panel-toggle-background-hover); }
+
+.segmented-btn[aria-pressed="true"] { color: var(--panel-toggle-text); }
+
+@media (prefers-reduced-motion: reduce) {
+  .segmented-thumb { transition: none; }
+}
+
+/* Inside Shoko the page is about 700px wide, so editor and preview stack. Opened in its own tab, the preview
+   moves beside the editor and stays in view while the fields scroll by. */
+.template-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+}
+
+.template-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  min-width: 0;
+}
+
+@container (min-width: 62rem) {
+  .template-workspace {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 34rem);
+    align-items: start;
+  }
+
+  .preview-card {
+    position: sticky;
+    top: 1rem;
+  }
+}
+
+.preview-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.template-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.editor-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.editor-group + .editor-group {
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--panel-border);
+}
+
+.group-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.group-title {
+  margin: 0;
+  font-size: 1.0625rem;
+  font-weight: 500;
+}
+
+.group-count {
+  margin-left: 0.4rem;
+  font-size: 0.8rem;
+  font-weight: 400;
+  opacity: 0.65;
+  font-variant-numeric: tabular-nums;
+}
+
+.btn-small {
+  padding: 0.3rem 0.75rem;
+  font-size: 0.8rem;
+}
+
+.color-input {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: 13rem;
+  padding: 0 0.5rem 0 0.4rem;
+  border: 1px solid var(--panel-border);
+  border-radius: 0.375rem;
+  background: var(--panel-input);
+}
+
+.color-input:focus-within {
+  outline: 2px solid var(--panel-text-primary);
+  outline-offset: -1px;
+}
+
+.color-input input[type="color"] {
+  flex-shrink: 0;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.3rem;
+  background: none;
+  cursor: pointer;
+}
+
+.color-input input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+.color-input input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 0.3rem; }
+.color-input input[type="color"]::-moz-color-swatch { border: 0; border-radius: 0.3rem; }
+
+.color-input input[type="text"] {
+  padding-left: 0;
+  border: 0;
+  background: transparent;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  text-transform: uppercase;
+}
+
+.color-input input:focus { outline: none; }
+
+.toggle-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  gap: 0.65rem;
+}
+
+.toggle-item:has(input:disabled) {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.toggle-item:has(input:disabled) input { cursor: not-allowed; }
+
+.check-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.check-label input { accent-color: var(--button-primary); }
+
+.fields-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.fields-list:empty::before {
+  content: "No fields yet. Add one to show extra details on the card.";
+  font-size: 0.8rem;
+  opacity: 0.65;
+}
+
+/* Rows are separated by hairlines rather than boxed, so the editor card holds no cards of its own. */
+.field-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 0.4rem 0.5rem;
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--panel-border);
+}
+
+.field-row:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.field-row-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+}
+
+.field-row-actions .check-label { margin-right: auto; }
+
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 1.85rem;
+  height: 1.85rem;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--panel-text);
+  opacity: 0.7;
+}
+
+.icon-btn::before {
+  content: "";
+  width: 1rem;
+  height: 1rem;
+  background: currentColor;
+  -webkit-mask: var(--icon) center / contain no-repeat;
+  mask: var(--icon) center / contain no-repeat;
+}
+
+.icon-btn:hover:not(:disabled) {
+  background: var(--button-secondary);
+  opacity: 1;
+}
+
+.icon-btn:disabled { opacity: 0.25; }
+
+.icon-btn[data-icon="up"] {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 15 6-6 6 6'/%3E%3C/svg%3E");
+}
+
+.icon-btn[data-icon="down"] {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+
+.icon-btn[data-icon="remove"] {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3'/%3E%3C/svg%3E");
+}
+
+.icon-btn[data-icon="remove"]:hover:not(:disabled) { color: var(--panel-text-danger); }
+
+textarea {
+  resize: vertical;
+  line-height: 1.4;
+}
+
+textarea.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 0.8rem;
+}
+
+.drawer { display: block; }
+
+.drawer-summary {
+  font-size: 1rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.drawer-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.token-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.token-group-title {
+  margin: 0 0 0.3rem;
+  font-size: 0.8rem;
+  font-weight: 500;
+  opacity: 0.8;
+}
+
+.token-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.token-chip {
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  border-color: var(--button-secondary-border);
+  background: var(--button-secondary);
+  color: var(--button-secondary-text);
+}
+
+.token-chip:hover:not(:disabled) { background: var(--button-secondary-hover); }
+
+/* ---- Discord message preview --------------------------------------------------------------------------- */
+/* Discord's own dark theme values, so the preview reads as the real client rather than as part of Shoko. */
+
+.discord {
+  --dc-background: #313338;
+  --dc-embed: #2b2d31;
+  --dc-embed-bar: #1e1f22;
+  --dc-text: #dbdee1;
+  --dc-header: #f2f3f5;
+  --dc-muted: #949ba4;
+  --dc-link: #00a8fc;
+  --dc-blurple: #5865f2;
+  --dc-media: #383a40;
+  padding: 1rem 1rem 1.1rem 0.75rem;
+  border-radius: 0.5rem;
+  background: var(--dc-background);
+  color: var(--dc-text);
+  font-family: "gg sans", "Noto Sans", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  font-size: 1rem;
+  line-height: 1.375;
+}
+
+.dc-message {
+  display: grid;
+  grid-template-columns: 2.5rem minmax(0, 1fr);
+  column-gap: 1rem;
+}
+
+.dc-avatar {
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--dc-blurple);
+}
+
+.dc-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-height: 1.375rem;
+}
+
+.dc-username {
+  color: var(--dc-header);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.dc-app-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 0.9375rem;
+  margin-left: 0.25rem;
+  padding: 0 0.275rem;
+  border-radius: 0.1875rem;
+  background: var(--dc-blurple);
+  color: #fdfdff;
+  font-size: 0.625rem;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.dc-time {
+  margin-left: 0.5rem;
+  color: var(--dc-muted);
+  font-size: 0.75rem;
+}
+
+.dc-embed {
+  display: flex;
+  flex-direction: column;
+  max-width: 32.5rem;
+  margin-top: 0.25rem;
+  padding: 0.5rem 1rem 1rem 0.75rem;
+  border-left: 4px solid var(--dc-embed-bar);
+  border-radius: 0.25rem;
+  background: var(--dc-embed);
+  font-size: 0.875rem;
+}
+
+.dc-embed-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.dc-embed-content { min-width: 0; }
+
+.dc-embed-author {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+  color: var(--dc-header);
+  font-weight: 600;
+}
+
+.dc-embed-author-icon {
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+  object-fit: contain;
+}
+
+.dc-embed-title {
+  display: block;
+  margin-top: 0.5rem;
+  color: var(--dc-header);
+  font-size: 1rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+
+a.dc-embed-title { color: var(--dc-link); }
+
+.dc-embed-description {
+  margin-top: 0.5rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.dc-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+/* With a thumbnail, Discord fits two inline fields to a row instead of three. */
+.dc-embed.has-poster .dc-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+.dc-fields:empty { display: none; }
+
+.dc-field { grid-column: 1 / -1; min-width: 0; }
+
+.dc-field.inline { grid-column: span 1; }
+
+.dc-field-name {
+  margin-bottom: 0.125rem;
+  color: var(--dc-header);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.dc-field-value {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.discord a {
+  color: var(--dc-link);
+  text-decoration: none;
+}
+
+.discord a:hover { text-decoration: underline; }
+
+.discord code {
+  padding: 0 0.2em;
+  border-radius: 0.25rem;
+  background: var(--dc-embed-bar);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.85em;
+}
+
+.discord pre {
+  margin: 0.25rem 0 0;
+  padding: 0.5rem;
+  border: 1px solid var(--dc-embed-bar);
+  border-radius: 0.25rem;
+  background: var(--dc-embed-bar);
+  white-space: pre-wrap;
+}
+
+.discord pre code {
+  padding: 0;
+  background: none;
+  font-size: 0.8125rem;
+}
+
+.dc-media {
+  display: grid;
+  place-items: center;
+  border-radius: 0.25rem;
+  background: var(--dc-media);
+  color: var(--dc-muted);
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.dc-thumbnail {
+  width: 3.375rem;
+  height: 5rem;
+  margin: 0.5rem 0 0 1rem;
+}
+
+.dc-image {
+  aspect-ratio: 16 / 9;
+  margin-top: 1rem;
+}
+
+.dc-embed-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+  margin-top: 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.dc-footer-separator { color: var(--dc-muted); }
+
+.hidden { display: none !important; }

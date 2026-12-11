@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Metia Settings</title>
+  <style>/* @settings.css */</style>
+</head>
+<body>
+  <main class="container">
+    <header class="page-header">
+      <div>
+        <h1 class="page-title">Metia</h1>
+        <p class="page-subtitle">Configure Discord Webhook notifications for Shoko Server events.</p>
+      </div>
+      <span id="dirty-badge" class="dirty-badge hidden">Unsaved changes</span>
+    </header>
+
+    <div id="status-banner" class="banner hidden" role="status" aria-live="polite"></div>
+
+    <nav id="tab-bar" class="tab-bar hidden" role="tablist" aria-label="Metia sections">
+      <button id="tab-settings-btn" type="button" class="tab-btn" role="tab" aria-selected="true">Settings</button>
+      <button id="tab-templates-btn" type="button" class="tab-btn" role="tab" aria-selected="false">Templates</button>
+    </nav>
+
+    <section id="auth-panel" class="card hidden" aria-label="Authentication">
+      <h2 class="card-title">API Key Required</h2>
+      <p class="field-desc">
+        Open this page from Shoko Web UI Settings to authenticate automatically, or enter an administrator Shoko API key below (kept in memory only).
+      </p>
+      <form id="auth-form" class="input-row">
+        <input id="auth-key-input" type="password" aria-label="Administrator Shoko API key" placeholder="Enter administrator Shoko API key" autocomplete="off">
+        <button id="auth-submit-btn" type="submit" class="btn-primary">Connect</button>
+      </form>
+    </section>
+
+    <form id="settings-form" class="container hidden" novalidate>
+      <section id="webhook-section" class="card">
+        <h2 class="card-title">Discord Webhook</h2>
+
+        <div class="field">
+          <label class="field-label" for="webhook-url">Discord Webhook URL</label>
+          <p class="field-desc">HTTPS webhook URL from Discord (Server Settings &rarr; Integrations &rarr; Webhooks).</p>
+          <div class="input-row">
+            <input id="webhook-url" type="password" placeholder="https://discord.com/api/webhooks/..." autocomplete="off">
+            <button id="webhook-reveal-btn" type="button" class="btn-secondary hidden" aria-controls="webhook-url" aria-pressed="false">Show</button>
+            <button id="webhook-clear-btn" type="button" class="btn-secondary hidden">Clear</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label class="field-label" for="sender-name">Sender name</label>
+          <input id="sender-name" type="text" placeholder="Metia" maxlength="80">
+        </div>
+
+        <div class="field">
+          <label class="field-label" for="avatar-url">Avatar URL</label>
+          <input id="avatar-url" type="url" placeholder="Shoko logo (default)" aria-describedby="avatar-hint">
+          <p class="field-desc" id="avatar-hint">Use a public HTTPS image URL. Clear to restore the Shoko logo.</p>
+        </div>
+
+        <div class="field">
+          <label class="field-label" for="webui-base-url">Shoko Web UI Base URL</label>
+          <p class="field-desc">Optional base URL of your Shoko Server Web UI (e.g. https://shoko.example.com) for clickable embed titles.</p>
+          <input id="webui-base-url" type="url" placeholder="https://shoko.example.com">
+        </div>
+
+        <div class="field">
+          <label class="field-label" for="instance-name">Instance Name</label>
+          <p class="field-desc">Optional author label displayed at the top of Discord embeds (defaults to Metia).</p>
+          <input id="instance-name" type="text" placeholder="Metia">
+        </div>
+      </section>
+
+      <section id="events-section" class="card">
+        <h2 class="card-title">Enabled Events</h2>
+        <p class="field-desc">Choose which Shoko Server events trigger Discord notifications.</p>
+        <div id="events-list" class="toggle-list"></div>
+      </section>
+
+      <section id="batching-section" class="card">
+        <h2 class="card-title">Episode Batching</h2>
+        <p class="field-desc">Debounce bursts of matched episodes (per series) and of video file events, failed matches, and release deletions (per event type) into summary notifications.</p>
+
+        <label class="toggle-item" for="batching-enabled">
+          <span class="toggle-meta">
+            <span class="toggle-name">Enable Episode Batching</span>
+            <span class="toggle-desc">Combine bursts of matched episodes, video file events, failed matches, and release deletions into summary embeds.</span>
+          </span>
+          <input id="batching-enabled" type="checkbox">
+        </label>
+
+        <div class="field">
+          <label class="field-label" for="batching-window">Debounce Window (Seconds)</label>
+          <p class="field-desc">Wait this many seconds after the last matched episode or file event before sending (5&ndash;300).</p>
+          <input id="batching-window" type="number" step="1" min="5" max="300" inputmode="numeric">
+          <p id="batching-window-error" class="field-error hidden" role="alert"></p>
+        </div>
+
+        <div class="field">
+          <label class="field-label" for="batching-maxwait">Max Wait (Seconds)</label>
+          <p class="field-desc">Maximum seconds from the first item in a batch before sending (5&ndash;600, &gt;= Debounce Window).</p>
+          <input id="batching-maxwait" type="number" step="1" min="5" max="600" inputmode="numeric">
+          <p id="batching-maxwait-error" class="field-error hidden" role="alert"></p>
+        </div>
+
+        <div class="field">
+          <label class="field-label" for="batching-minsize">Minimum Batch Size</label>
+          <p class="field-desc">Smallest batch sent as one summary card; smaller batches are sent as single cards (2&ndash;50).</p>
+          <input id="batching-minsize" type="number" step="1" min="2" max="50" inputmode="numeric">
+          <p id="batching-minsize-error" class="field-error hidden" role="alert"></p>
+        </div>
+      </section>
+
+      <footer class="actions-bar">
+        <div class="btn-group">
+          <button id="test-webhook-btn" type="button" class="btn-secondary">Test Webhook</button>
+        </div>
+        <div class="btn-group">
+          <button id="discard-btn" type="button" class="btn-secondary" disabled>Discard</button>
+          <button id="save-btn" type="submit" class="btn-primary" disabled>Save</button>
+        </div>
+      </footer>
+    </form>
+
+    <!-- Not a form: pressing Enter inside a template input must never submit anything. -->
+    <section id="templates-panel" class="templates-panel hidden" aria-label="Notification templates">
+      <div class="template-toolbar">
+        <div class="field card-picker">
+          <label class="field-label" for="template-card-select">Notification card</label>
+          <select id="template-card-select"></select>
+        </div>
+        <div class="segmented" role="group" aria-label="Editor mode">
+          <span class="segmented-thumb" aria-hidden="true"></span>
+          <button id="template-mode-visual-btn" type="button" class="segmented-btn" aria-pressed="true">Visual</button>
+          <button id="template-mode-raw-btn" type="button" class="segmented-btn" aria-pressed="false">Raw JSON</button>
+        </div>
+      </div>
+
+      <div class="template-workspace">
+        <div class="template-main">
+          <section class="card editor-card" aria-label="Card editor">
+            <div id="template-visual-editor" class="template-editor">
+              <div class="editor-group">
+                <h3 class="group-title">Content</h3>
+                <div class="field">
+                  <label class="field-label" for="template-title">Title</label>
+                  <input id="template-title" type="text" autocomplete="off">
+                </div>
+                <div class="field">
+                  <label class="field-label" for="template-description">Description</label>
+                  <textarea id="template-description" rows="3"></textarea>
+                </div>
+              </div>
+
+              <div class="editor-group">
+                <h3 class="group-title">Appearance</h3>
+                <div class="field">
+                  <label class="field-label" for="template-color-text">Accent colour</label>
+                  <div class="color-input">
+                    <input id="template-color-picker" type="color" value="#000000" aria-label="Pick a colour">
+                    <input id="template-color-text" type="text" placeholder="#57F287" autocomplete="off" spellcheck="false">
+                  </div>
+                </div>
+                <div class="toggle-pair">
+                  <label class="toggle-item" for="template-show-poster">
+                    <span class="toggle-meta">
+                      <span class="toggle-name">Poster</span>
+                      <span class="toggle-desc">Series poster as the thumbnail.</span>
+                    </span>
+                    <input id="template-show-poster" type="checkbox">
+                  </label>
+                  <label class="toggle-item" for="template-show-backdrop">
+                    <span class="toggle-meta">
+                      <span class="toggle-name">Backdrop</span>
+                      <span class="toggle-desc">Wide artwork under the fields.</span>
+                    </span>
+                    <input id="template-show-backdrop" type="checkbox">
+                  </label>
+                </div>
+                <p id="template-artwork-note" class="field-desc hidden">This card never has artwork: a failed match has no series to take a poster or backdrop from.</p>
+              </div>
+
+              <div class="editor-group">
+                <div class="group-header">
+                  <h3 class="group-title">Fields <span id="template-field-count" class="group-count">0 / 25</span></h3>
+                  <button id="template-add-field-btn" type="button" class="btn-secondary btn-small">Add field</button>
+                </div>
+                <div id="template-fields-list" class="fields-list"></div>
+              </div>
+            </div>
+
+            <div id="template-raw-editor" class="template-editor hidden">
+              <label id="template-raw-label" class="field-label" for="template-raw-json">Card JSON</label>
+              <textarea id="template-raw-json" class="mono" rows="22" spellcheck="false"></textarea>
+              <p id="template-raw-error" class="field-error hidden" role="alert"></p>
+            </div>
+          </section>
+
+          <details id="token-drawer" class="card drawer">
+            <summary class="drawer-summary">Token reference</summary>
+            <div class="drawer-body">
+              <p class="field-desc">Choose a token to insert it at the cursor of the last field you edited, or to copy it.</p>
+              <div id="token-groups" class="token-groups"></div>
+            </div>
+          </details>
+        </div>
+
+        <section class="card preview-card" aria-label="Live preview">
+          <div class="preview-heading">
+            <h2 class="card-title">Preview</h2>
+            <span class="field-desc">Sample data</span>
+          </div>
+          <div id="embed-preview" class="discord"></div>
+        </section>
+      </div>
+
+      <div id="reset-confirm-box" class="confirm-box hidden" role="region" aria-label="Confirm template reset">
+        <span>Restore all notification templates to the built-in defaults? Unsaved template edits will be lost.</span>
+        <div class="btn-group">
+          <button id="reset-cancel-btn" type="button" class="btn-secondary">Cancel</button>
+          <button id="reset-confirm-btn" type="button" class="btn-danger">Confirm Reset</button>
+        </div>
+      </div>
+
+      <footer class="actions-bar">
+        <div class="btn-group">
+          <button id="reset-templates-btn" type="button" class="btn-warning">Reset Templates to Defaults</button>
+        </div>
+        <div class="btn-group">
+          <button id="templates-discard-btn" type="button" class="btn-secondary" disabled>Discard Changes</button>
+          <button id="templates-save-btn" type="button" class="btn-primary" disabled>Save Templates</button>
+        </div>
+      </footer>
+    </section>
+  </main>
+
+  <script>
+    (() => {
+      'use strict';
+
+      /* @template-editor.js */
+      /* @settings.js */
+    })();
+  </script>
+</body>
+</html>

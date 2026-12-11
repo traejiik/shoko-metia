@@ -1,0 +1,12 @@
+{
+  "id": "8b48c06b-a6cb-40bf-a5d7-05ebb9ec0deb",
+  "name": "Metia",
+  "namespace": "shoko-metia",
+  "overview": "Sends real-time Discord Webhook notifications for Shoko Server events.",
+  "tags": [
+    "discord",
+    "webhook",
+    "notifications"
+  ],
+  "releases": []
+}

@@ -1,0 +1,37 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\external\ShokoServer\Shoko.Abstractions\Shoko.Abstractions.csproj" Private="false" ExcludeAssets="runtime" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <PropertyGroup Label="Plugin">
+    <PluginID>8b48c06b-a6cb-40bf-a5d7-05ebb9ec0deb</PluginID>
+    <PluginName>Metia</PluginName>
+    <PluginOverview>Sends real-time Discord Webhook notifications for Shoko Server events.</PluginOverview>
+    <PluginNamespace>shoko-metia</PluginNamespace>
+    <PluginTags>discord,webhook,notifications</PluginTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Assets/catalog.png" LogicalName="Metia.assets.catalog.png" />
+    <EmbeddedResource Include="Assets\logo.png" LogicalName="Metia.assets.logo.png" />
+    <EmbeddedResource Include="Settings/Web/*.js;Settings/Web/*.css" LogicalName="Metia.Web.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Settings\Web\settings.html" LogicalName="Metia.Web.settings.html" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Metia.Tests" />
+  </ItemGroup>
+
+</Project>

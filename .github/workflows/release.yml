@@ -1,0 +1,161 @@
+name: Release plugin
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag whose installation feed should be updated
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build and publish release
+    if: ${{ github.event_name == 'push' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${{ github.ref_name }}
+    steps:
+      - name: Check out tagged source
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          submodules: true
+      - name: Verify tag belongs to development history
+        run: |
+          git fetch origin development
+          git merge-base --is-ancestor HEAD origin/development
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Set up Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Test UI state preservation
+        run: node --test tests/Metia.Tests/Settings/Web/settings.test.mjs
+      - name: Test installation feed updates
+        run: python3 -m unittest discover -s scripts/tests -v
+      - name: Restore dependencies
+        run: dotnet restore Metia.sln
+      - name: Build solution
+        run: dotnet build Metia.sln --configuration Release --no-restore
+      - name: Run unit tests
+        run: >-
+          dotnet test tests/Metia.Tests/Metia.Tests.csproj
+          --configuration Release --no-build --logger trx
+          --results-directory test-results
+      - name: Generate changelog from merged pull requests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_REPOSITORY: ${{ github.repository }}
+        run: >-
+          gh api --method POST "repos/$RELEASE_REPOSITORY/releases/generate-notes"
+          -f tag_name="$RELEASE_TAG" --jq '.body'
+          > "$RUNNER_TEMP/metia-changelog.md"
+      - name: Package Shoko plugin and release manifest
+        working-directory: src/Metia
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
+          channel=Stable
+          if [[ "$RELEASE_TAG" == *-* ]]; then channel=Dev; fi
+          dist="$GITHUB_WORKSPACE/dist"
+          mkdir -p "$dist"
+          jq '.releases = []' "$GITHUB_WORKSPACE/manifest.json" > "$dist/manifest.json"
+          dotnet tool restore
+          dotnet shoko-build --configuration Release --channel "$channel" --tag "$RELEASE_TAG" \
+            --manifest "$dist/manifest.json" --release-notes-path "$RUNNER_TEMP/metia-changelog.md" \
+            --output "$dist/Metia-{tag}-{runtime}.zip" \
+            --url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/{tag}/Metia-{tag}-{runtime}.zip" \
+            -- "-p:Version=${RELEASE_TAG#v}" "-p:RepositoryUrl=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          cp bin/Release/net10.0/Metia.dll "$dist"
+          cd "$dist"
+          unzip -Z1 "Metia-$RELEASE_TAG-any.zip" > "$RUNNER_TEMP/metia-files"
+          grep -Eq '(^|/)Metia.dll$' "$RUNNER_TEMP/metia-files"
+          if grep -Eq '(^|/)Shoko\.Abstractions\.dll$' "$RUNNER_TEMP/metia-files"; then
+            echo 'Archive contains a host-provided assembly.' >&2
+            exit 1
+          fi
+          sha256sum Metia.dll *.zip > checksums.sha256
+          md5sum *.zip > checksums.md5
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=()
+          if [[ "$RELEASE_TAG" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$RELEASE_TAG" dist/* --verify-tag --title "Metia $RELEASE_TAG" \
+            --notes-file "$RUNNER_TEMP/metia-changelog.md" "${flags[@]}"
+      - name: Upload test results
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-test-results
+          path: test-results/*.trx
+          if-no-files-found: ignore
+
+  update-manifest:
+    name: Update installation feed
+    needs: release
+    if: ${{ !cancelled() && (needs.release.result == 'success' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: installation-feed-development
+      cancel-in-progress: false
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - name: Check out automation
+        uses: actions/checkout@v6
+        with:
+          path: automation
+          persist-credentials: false
+      - name: Download the published installation manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view "$RELEASE_TAG" --json isDraft --jq 'if .isDraft then error("Release is still a draft") else true end'
+          gh release download "$RELEASE_TAG" --pattern manifest.json --dir "$RUNNER_TEMP/released-manifest"
+      - name: Check out the development feed with its deploy key
+        uses: actions/checkout@v6
+        with:
+          ref: development
+          path: feed
+          ssh-key: ${{ secrets.RELEASE_FEED_SSH_KEY }}
+      - name: Commit only the released manifest to development
+        run: |
+          git -C feed config user.name "github-actions[bot]"
+          git -C feed config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for attempt in 1 2 3; do
+            git -C feed fetch origin development
+            git -C feed reset --hard origin/development
+            python3 automation/scripts/feed.py merge \
+              --tag "$RELEASE_TAG" --manifest feed/manifest.json --released "$RUNNER_TEMP/released-manifest/manifest.json"
+            git -C feed add -- manifest.json
+            if git -C feed diff --cached --quiet; then
+              echo "Installation feed is already current."
+              exit 0
+            fi
+            git -C feed commit -m "chore: update installation feed for $RELEASE_TAG"
+            if git -C feed push origin HEAD:development; then
+              exit 0
+            fi
+          done
+          echo "Could not update development after three attempts."
+          exit 1
