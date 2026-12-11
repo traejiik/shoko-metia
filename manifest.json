@@ -3,11 +3,15 @@
   "name": "Metia",
   "namespace": "shoko-metia",
   "overview": "Sends real-time Discord Webhook notifications for Shoko Server events.",
+  "authors": "traejiik",
+  "repository_url": "https://github.com/traejiik/shoko-metia",
   "tags": [
     "discord",
     "webhook",
     "notifications"
   ],
+  "thumbnail_url": "https://raw.githubusercontent.com/traejiik/shoko-metia/development/docs/assets/branding/metia-catalog.svg",
+  "icon_url": "https://raw.githubusercontent.com/traejiik/shoko-metia/development/docs/assets/branding/metia-icon.svg",
   "releases": [
     {
       "version": "1.0.0",
