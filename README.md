@@ -1,7 +1,7 @@
 <h1 align="center">Metia</h1>
 <h2 align="center">A Shoko Plugin</h2>
 
-<p align="center"><img src="docs/assets/branding/metia-banner.svg" width="100%" alt="Metia Logo"></p>
+<p align="center"><img src="docs/assets/branding/metia-banner.svg" width="100%" alt="Metia logo: a round mirror drawn as a speech bubble"></p>
 
 Discord webhook notifications for Shoko Server.
 
