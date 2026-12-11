@@ -9,7 +9,7 @@ Discord webhook notifications for Shoko Server.
 
 1. In the Shoko Web UI, open **Settings > Plugin Management > Repositories**
 
-2. Add a new repository with the name `TJK Plugins`(or anything you like) and a `Repository URL` of:
+2. Add a new repository with the name `TJK Plugins` (or anything you like) and a `Repository URL` of:
 
    ```link
    https://raw.githubusercontent.com/traejiik/tjk-plugins/main/shoko-manifest.json
@@ -17,6 +17,6 @@ Discord webhook notifications for Shoko Server.
 
 3. Refresh and navigate to **Browse**
 
-4. Search for  Metia and click install (or click the dropdown to choose your intended version)
+4. Search for Metia and click install (or click the dropdown to choose your intended version)
 
 5. Restart Shoko, then open Metia in its dedicated plugin page
