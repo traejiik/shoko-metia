@@ -13,7 +13,7 @@ This replaces the earlier pendant symbol (v1). The v1 kit is preserved in `kit-o
 | Stacked promotional card | metia-card.svg or metia-card.png | 1600 × 900 |
 | Square brand artwork | metia-logo.svg or metia-logo.png | 1024 × 1024, stacked lockup with 60 px padding |
 | App tile or optional Discord avatar | metia-icon.svg or generated/metia-icon.png | 256-unit master, symbol at 80% on a Midnight tile, 512 px raster |
-| Transparent lockups | metia-horizontal.svg (743 × 256), metia-stacked.svg (360 × 360) | Colour |
+| Transparent lockups | metia-horizontal.svg, metia-stacked.svg (360 × 360, with the family padding) | Colour |
 | Individual elements | metia-symbol.svg, metia-symbol-small.svg, metia-wordmark.svg | Transparent |
 | Dark header | metia-symbol-white.svg | White |
 
@@ -28,6 +28,8 @@ The Metia avatar is an optional branding asset. The intended default webhook ava
 - **Wordmark:** "Metia" in Nunito Black (weight 1000), the family typeface, converted to shapes, with 1.5 units of tracking on a 100-unit cap height. No font needs installing.
   - The M is Metia's signature letter: two arches that echo the ring, drawn at Nunito Black's weight (30-unit stems, arches thinning to 23 at the top). Every other letter is stock Nunito.
   - Nunito is under the SIL Open Font License 1.1; the notice is in `OFL-Nunito.txt`.
+
+`metia-stacked.svg` carries the same built-in padding as AniDōki's and Task Timeline's stacked logos: the artwork fills about 67% of the square's height. So in any fixed square, such as the README banners, it appears at the same size as its siblings. The card and square logo place the logo with their own padding.
 
 All masters are filled paths only: no live text, rasters, masks, filters or strokes.
 - `metia-wordmark.svg` is set with the shared logo kit's `wordmark.py`, with the arched M from its `signatures/metia-m.py`.
