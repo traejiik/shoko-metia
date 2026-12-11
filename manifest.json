@@ -8,5 +8,24 @@
     "webhook",
     "notifications"
   ],
-  "releases": []
+  "releases": [
+    {
+      "version": "1.0.0",
+      "tag": "v1.0.0",
+      "released_at": "2026-12-11T18:26:08.9800225Z",
+      "channel": "Stable",
+      "release_notes": "<!-- Release notes generated using configuration in .github/release.yml at v1.0.0 -->\n\n## What's Changed\n### Documentation\n* ci: refresh the plugin repository after each release by @traejiik in https://github.com/traejiik/shoko-metia/pull/1\n\n## New Contributors\n* @traejiik made their first contribution in https://github.com/traejiik/shoko-metia/pull/1\n\n**Full Changelog**: https://github.com/traejiik/shoko-metia/commits/v1.0.0",
+      "dependencies": [],
+      "archives": [
+        {
+          "runtime": "any",
+          "abstraction": "6.0.1",
+          "url": "https://github.com/traejiik/shoko-metia/releases/download/v1.0.0/Metia-v1.0.0-any.zip",
+          "checksum": "sha256:ed5e04d156d0b48718f5708ebcef08753f5dbd51abda206722fbe6d0e66e0ac0",
+          "packed_size": 193371,
+          "unpacked_size": 462668
+        }
+      ]
+    }
+  ]
 }
