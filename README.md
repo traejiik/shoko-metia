@@ -20,3 +20,7 @@ Discord webhook notifications for Shoko Server.
 4. Search for Metia and click install (or click the dropdown to choose your intended version)
 
 5. Restart Shoko, then open Metia in its dedicated plugin page
+
+## Artwork
+
+The Nunito font used to create the wordmark has its own [SIL Open Font License notice](docs/assets/branding/OFL-Nunito.txt).

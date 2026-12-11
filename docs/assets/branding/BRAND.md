@@ -25,23 +25,24 @@ The Metia avatar is an optional branding asset. The intended default webhook ava
 - **Tail:** it leaves the ring along its tangent between 106° and 142° and sweeps concave to a softly rounded tip at the lower left. Being off-axis, it reads as a speech bubble rather than a map pin.
 - **Shine:** two round-capped streaks at 45° in the upper left of the glass, both 18 units wide. They say "glass" and replace v1's four-point sparkle.
 - **Small cut** (`metia-symbol-small.svg`): a 32-unit rim (radius 106 and 74), one bolder 26-unit streak and a wider tail.
-- **Wordmark:** original monoline lettering with round terminals at Black weight, with 22-unit stems on a 100-unit cap height. That matches the weight of AniDōki (Lexend Black) and Task Timeline (Nunito Black).
-  - The M is built from two arches, echoing the ring.
-  - The i has a round dot, and the a is single-storey.
-  - No font is used or needs installing.
+- **Wordmark:** "Metia" in Nunito Black (weight 1000), the family typeface, converted to shapes, with 1.5 units of tracking on a 100-unit cap height. No font needs installing.
+  - The M is Metia's signature letter: two arches that echo the ring, drawn at Nunito Black's weight (30-unit stems, arches thinning to 23 at the top). Every other letter is stock Nunito.
+  - Nunito is under the SIL Open Font License 1.1; the notice is in `OFL-Nunito.txt`.
 
-All masters are filled paths only: no live text, rasters, masks, filters or strokes. Overlapping same-colour parts form the letters. The generator that builds every master is kept as `generated/metia_kit.py` (`python3 metia_kit.py OUTDIR`).
+All masters are filled paths only: no live text, rasters, masks, filters or strokes.
+- `metia-wordmark.svg` is set with the shared logo kit's `wordmark.py`, with the arched M from its `signatures/metia-m.py`.
+- Every other master is built from it by `generated/metia_kit.py` (`python3 metia_kit.py OUTDIR`, with `metia-wordmark.svg` already in OUTDIR).
 
 ## Colour
 
 | Role | HEX | RGB |
 | --- | --- | --- |
 | Indigo, at the tail end of the rim gradient | #4935F4 | 73, 53, 244 |
-| Periwinkle, at the top-right end of the rim gradient | #909FFD | 144, 159, 253 |
-| Shine and lettering | #C5C9FF | 197, 201, 255 |
+| Sky, at the top-right end of the rim gradient, and the lettering | #909FFD | 144, 159, 253 |
+| Mist, the shine | #C5C9FF | 197, 201, 255 |
 | Midnight tile | #121726 | 18, 23, 38 |
 
-The rim gradient runs from the lower left (tail) to the upper right, the same direction as Task Timeline's. In the favicon, the shine takes the rim gradient instead of lavender, so it stays visible on light browser tabs.
+The colours and their roles follow the family logo kit: a one-word name is lettered in Sky. The rim gradient runs from the lower left (tail) to the upper right, the same direction as Task Timeline's. In the favicon, the shine takes the rim gradient instead of Mist, so it stays visible on light browser tabs.
 
 ## Usage
 
