@@ -31,7 +31,7 @@ public sealed class DiscordWebhookClient
     };
     private static readonly Lazy<LoadedAttachment> Symbol = new(() =>
     {
-        using var stream = typeof(DiscordWebhookClient).Assembly.GetManifestResourceStream("Metia.assets.logo.png")
+        using var stream = typeof(DiscordWebhookClient).Assembly.GetManifestResourceStream("Metia.assets.metia-symbol-small.png")
             ?? throw new InvalidOperationException("Metia icon resource is missing.");
         using var bytes = new MemoryStream();
         stream.CopyTo(bytes);

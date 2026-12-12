@@ -141,7 +141,7 @@ public class SettingsPageEndpointsTests
     }
 
     [Fact]
-    public async Task RegisterServices_MapsPublicIconEndpointServingTheAttachedLogo()
+    public async Task RegisterServices_MapsPublicIconEndpointServingTheSmallMetiaSymbol()
     {
         var builder = WebApplication.CreateBuilder();
         await using var app = builder.Build();
@@ -164,7 +164,7 @@ public class SettingsPageEndpointsTests
         Assert.Equal(StatusCodes.Status200OK, context.Response.StatusCode);
         Assert.Equal("image/png", context.Response.ContentType);
         Assert.Equal("nosniff", context.Response.Headers.XContentTypeOptions.ToString());
-        using var logo = typeof(MetiaPlugin).Assembly.GetManifestResourceStream("Metia.assets.logo.png")!;
+        using var logo = typeof(MetiaPlugin).Assembly.GetManifestResourceStream("Metia.assets.metia-symbol-small.png")!;
         using var expected = new MemoryStream();
         await logo.CopyToAsync(expected);
         Assert.Equal(expected.ToArray(), bodyStream.ToArray());

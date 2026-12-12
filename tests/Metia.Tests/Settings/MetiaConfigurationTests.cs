@@ -642,6 +642,10 @@ public class MetiaConfigurationTests : IDisposable
             {
                 var icon = Assert.Single(multipart, part => part.Headers.ContentDisposition?.FileName?.Trim('"') == "metia-symbol.png");
                 Assert.Equal("image/png", icon.Headers.ContentType?.MediaType);
+                using var expectedIcon = typeof(MetiaPlugin).Assembly.GetManifestResourceStream("Metia.assets.metia-symbol-small.png")!;
+                using var expectedBytes = new MemoryStream();
+                await expectedIcon.CopyToAsync(expectedBytes, cancellationToken);
+                Assert.Equal(expectedBytes.ToArray(), await icon.ReadAsByteArrayAsync(cancellationToken));
                 content = Assert.Single(multipart, part => part.Headers.ContentDisposition?.Name?.Trim('"') == "payload_json");
             }
             var body = content is not null

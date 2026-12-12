@@ -28,7 +28,7 @@ internal static class SettingsPageEndpoints
     /// <summary>
     /// Literal route serving the Metia icon that real notifications attach as the embed author icon, for the preview.
     /// </summary>
-    internal const string IconRoute = SettingsRoute + "/metia-icon.png";
+    internal const string IconRoute = SettingsRoute + "/metia-symbol-small.png";
 
     /// <summary>
     /// Maximum accepted <c>PUT</c> body size for the template API.
@@ -36,7 +36,7 @@ internal static class SettingsPageEndpoints
     internal const int MaxTemplatesBodyBytes = 65_536;
 
     private const string ResourceName = "Metia.Web.settings.html";
-    private const string IconResourceName = "Metia.assets.logo.png";
+    private const string IconResourceName = "Metia.assets.metia-symbol-small.png";
 
     // PascalCase output matches templates.json; every card is required on PUT so a partial body cannot silently reset cards.
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.General)
