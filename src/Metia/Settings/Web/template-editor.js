@@ -593,7 +593,7 @@ function createPreviewEmbed(template, tokens, time) {
   const content = createPreviewElement('div', 'dc-embed-content');
   const author = createPreviewElement('div', 'dc-embed-author');
   author.append(
-    createPreviewImage('dc-embed-author-icon', `${state.apiBase}/Plugin/Metia/Settings/metia-icon.png`),
+    createPreviewImage('dc-embed-author-icon', `${state.apiBase}/Plugin/Metia/Settings/metia-symbol-small.png`),
     createPreviewElement('span', '', 'preview-author', els.instanceName.value.trim() || 'Metia')
   );
   content.append(author);

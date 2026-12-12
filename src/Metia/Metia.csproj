@@ -24,6 +24,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="Assets/metia-symbol-small.png" LogicalName="Metia.assets.metia-symbol-small.png" />
     <EmbeddedResource Include="Assets/catalog.png" LogicalName="Metia.assets.catalog.png" />
     <EmbeddedResource Include="Assets\logo.png" LogicalName="Metia.assets.logo.png" />
     <EmbeddedResource Include="Settings/Web/*.js;Settings/Web/*.css" LogicalName="Metia.Web.%(Filename)%(Extension)" />
