@@ -14,37 +14,11 @@ const EVENT_DEFINITIONS = [
   { key: 'ReleaseDeleted', label: 'Release Deleted', desc: 'Notify when a matched release is removed from a video file.' },
   { key: 'SeriesRemoved', label: 'Series Removed', desc: 'Notify when a series is removed from the library.' }
 ];
-const THEME_VARS = [
-  '--panel-background',
-  '--panel-background-alt',
-  '--panel-border',
-  '--panel-text',
-  '--panel-text-primary',
-  '--panel-text-important',
-  '--panel-text-warning',
-  '--panel-text-danger',
-  '--panel-input',
-  '--panel-toggle-background',
-  '--panel-toggle-background-alt',
-  '--panel-toggle-background-hover',
-  '--panel-toggle-text',
-  '--panel-toggle-text-alt',
-  '--button-primary',
-  '--button-primary-border',
-  '--button-primary-hover',
-  '--button-primary-text',
-  '--button-secondary',
-  '--button-secondary-border',
-  '--button-secondary-hover',
-  '--button-secondary-text',
-  '--button-danger',
-  '--button-danger-border',
-  '--button-danger-hover',
-  '--button-danger-text'
-];
-
 const els = {
   dirtyBadge: document.getElementById('dirty-badge'),
+  settingsSaveBar: document.getElementById('settings-save-bar'),
+  templatesSaveBar: document.getElementById('templates-save-bar'),
+  batchingDetail: document.getElementById('batching-detail'),
   statusBanner: document.getElementById('status-banner'),
   authPanel: document.getElementById('auth-panel'),
   authForm: document.getElementById('auth-form'),
@@ -156,139 +130,6 @@ function deriveApiBase() {
   return '/api/v3';
 }
 
-/**
- * Follows the Shoko Web UI theme around this page: its colour variables, its colour scheme (so a light theme gets
- * light native controls) and its font. Shoko puts the theme's class on <body> beside `theme-shoko-gray`, so a
- * custom theme that leaves a variable out still resolves to the Shoko Gray value here, as it does in Shoko.
- */
-function inheritParentTheme() {
-  if (window.parent === window) return;
-  document.body.classList.add('embedded');
-  let parentDoc;
-  try {
-    parentDoc = window.parent.document;
-  } catch (_) {
-    return; // Cross-origin or restricted parent access keeps the built-in theme-shoko-gray variables.
-  }
-  applyParentTheme(parentDoc);
-  copyParentFonts(parentDoc);
-  watchParentTheme(parentDoc);
-}
-
-function findThemeSource(parentDoc) {
-  const body = parentDoc.body;
-  if (body && /(^|\s)theme-/.test(body.className || '')) return body;
-  return parentDoc.querySelector('[class*="theme-"]') || body || parentDoc.documentElement || null;
-}
-
-function applyParentTheme(parentDoc) {
-  try {
-    const themeSource = findThemeSource(parentDoc);
-    if (!themeSource) return;
-    const styles = window.parent.getComputedStyle(themeSource);
-    const rootStyle = document.documentElement.style;
-    for (const name of THEME_VARS) {
-      const val = styles.getPropertyValue(name).trim();
-      // Clearing a value the new theme lacks lets the built-in default show instead of the old theme's colour.
-      if (val) rootStyle.setProperty(name, val);
-      else rootStyle.removeProperty(name);
-    }
-    const scheme = styles.getPropertyValue('color-scheme').trim();
-    if (scheme && scheme !== 'normal') rootStyle.setProperty('color-scheme', scheme);
-    const font = window.parent.getComputedStyle(parentDoc.body || themeSource).getPropertyValue('font-family').trim();
-    if (font) rootStyle.setProperty('--shoko-font', font);
-  } catch (_) {
-    // A parent that cannot be read keeps the last applied, or built-in, theme.
-  }
-}
-
-/** Re-applies the theme when Shoko changes it: the body class for the pick, the theme stylesheet for its contents. */
-function watchParentTheme(parentDoc) {
-  if (typeof MutationObserver !== 'function' || !parentDoc.body) return;
-  const reapply = () => applyParentTheme(parentDoc);
-  const observer = new MutationObserver(reapply);
-  observer.observe(parentDoc.body, { attributes: true, attributeFilter: ['class'] });
-  const themeLink = parentDoc.getElementById('theme-css');
-  if (themeLink) {
-    observer.observe(themeLink, { attributes: true, attributeFilter: ['href'] });
-    themeLink.addEventListener('load', reapply);
-  }
-}
-
-/**
- * Fonts do not cross into an iframe, so the parent's @font-face rules for the families its body uses are copied
- * here, with their URLs made absolute against the stylesheet that declared them.
- */
-function copyParentFonts(parentDoc) {
-  try {
-    const font = window.parent.getComputedStyle(parentDoc.body).getPropertyValue('font-family');
-    const families = new Set(font.split(',').map(name => name.trim().replace(/^["']|["']$/g, '').toLowerCase()));
-    const rules = [];
-    for (const sheet of Array.from(parentDoc.styleSheets || [])) {
-      let sheetRules;
-      try {
-        sheetRules = sheet.cssRules;
-      } catch (_) {
-        continue; // Cross-origin stylesheets cannot be read.
-      }
-      const base = sheet.href || parentDoc.baseURI;
-      for (const rule of Array.from(sheetRules || [])) {
-        if (!rule.cssText.startsWith('@font-face')) continue;
-        const family = (rule.style.getPropertyValue('font-family') || '').trim().replace(/^["']|["']$/g, '').toLowerCase();
-        if (!families.has(family)) continue;
-        rules.push(rule.cssText.replace(/url\((["']?)([^"')]+)\1\)/g, (_, quote, url) => `url("${new URL(url, base).href}")`));
-      }
-    }
-    if (rules.length === 0) return;
-    const style = document.createElement('style');
-    style.id = 'shoko-fonts';
-    style.textContent = rules.join('\n');
-    document.head.append(style);
-  } catch (_) {
-    // Without the parent's fonts the page keeps its system font stack.
-  }
-}
-
-function setupIframeAutoResize() {
-  if (window.parent === window) return;
-  try {
-    const frame = window.frameElement;
-    const mainEl = document.querySelector('main.container');
-    if (!frame || !mainEl) return;
-
-    document.documentElement.classList.add('embedded-autoresize');
-
-    let lastHeight = 0;
-    let rafId = 0;
-
-    const syncFrameHeight = () => {
-      rafId = 0;
-      const bodyStyle = window.getComputedStyle(document.body);
-      const paddingTop = parseFloat(bodyStyle.paddingTop) || 0;
-      const paddingBottom = parseFloat(bodyStyle.paddingBottom) || 0;
-      const contentHeight = Math.ceil(mainEl.getBoundingClientRect().height + paddingTop + paddingBottom);
-
-      if (contentHeight > 0 && contentHeight !== lastHeight) {
-        lastHeight = contentHeight;
-        frame.style.height = `${contentHeight}px`;
-      }
-    };
-
-    const scheduleSync = () => {
-      if (rafId) return;
-      rafId = window.requestAnimationFrame(syncFrameHeight);
-    };
-
-    if (typeof ResizeObserver === 'function') {
-      new ResizeObserver(scheduleSync).observe(mainEl);
-    }
-    window.addEventListener('resize', scheduleSync);
-    syncFrameHeight();
-  } catch (_) {
-    // Cross-origin or restricted parent access retains default internal iframe scrolling.
-  }
-}
-
 function resolveStoredApiKey() {
   try {
     const persisted = JSON.parse(sessionStorage.getItem('state') || '{}');
@@ -313,24 +154,25 @@ function renderEventToggles() {
   const frag = document.createDocumentFragment();
   for (const def of EVENT_DEFINITIONS) {
     const label = document.createElement('label');
-    label.className = 'toggle-item';
+    label.className = 'metia-toggle';
     label.htmlFor = `evt-${def.key}`;
 
+    // The name and its help, left of the switch: the toggle row from the page kit.
     const meta = document.createElement('span');
-    meta.className = 'toggle-meta';
 
     const name = document.createElement('span');
-    name.className = 'toggle-name';
     name.textContent = def.label;
 
     const desc = document.createElement('span');
-    desc.className = 'toggle-desc';
+    desc.className = 'metia-help';
     desc.textContent = def.desc;
 
     meta.append(name, desc);
 
     const checkbox = document.createElement('input');
     checkbox.type = 'checkbox';
+    checkbox.className = 'metia-switch';
+    checkbox.setAttribute('role', 'switch');
     checkbox.id = `evt-${def.key}`;
     checkbox.dataset.eventKey = def.key;
     checkbox.addEventListener('change', updateDirtyState);
@@ -341,26 +183,49 @@ function renderEventToggles() {
   els.eventsList.replaceChildren(frag);
 }
 
+// Successful results close on their own after this long, as the Web UI's toasts do. Problems stay until closed.
+const TOAST_AUTO_CLOSE_MS = 4000;
+let toastTimer = 0;
+let toastRemaining = 0;
+let toastStarted = 0;
+
+/** Closes the toast after `ms`; the pointer resting on it pauses the countdown (see wireEvents). */
+function startToastTimer(ms) {
+  toastRemaining = ms;
+  toastStarted = Date.now();
+  toastTimer = setTimeout(clearBanner, ms);
+}
+
+/**
+ * Shows one result as a toast at the top right, drawn like the Shoko Web UI's own (a plugin page cannot use those:
+ * the Web UI shows it in an iframe with no message bridge). A new result replaces the last one.
+ * @param {string} theme Shoko's message theme: Important (success), Primary, Warning or Danger.
+ */
 function showBanner(theme, title, lines) {
   const normalized = String(theme || 'Primary').toLowerCase();
-  const themeClass = ['important', 'warning', 'danger', 'primary'].includes(normalized)
-    ? `theme-${normalized}`
-    : 'theme-primary';
+  const themeKey = ['important', 'warning', 'danger', 'primary'].includes(normalized) ? normalized : 'primary';
+  const autoClose = themeKey === 'important' || themeKey === 'primary';
 
-  els.statusBanner.className = `banner ${themeClass}`;
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = 0;
+  els.statusBanner.className = `metia-toast theme-${themeKey}`;
+  els.statusBanner.setAttribute('role', themeKey === 'danger' ? 'alert' : 'status');
   els.statusBanner.replaceChildren();
 
+  const text = document.createElement('div');
+  text.className = 'metia-toast-text';
+
   if (title) {
-    const heading = document.createElement('div');
+    const heading = document.createElement('strong');
     heading.className = 'banner-title';
     heading.textContent = title;
-    els.statusBanner.appendChild(heading);
+    text.appendChild(heading);
   }
 
-  if (Array.isArray(lines) && lines.length === 1 && !title) {
-    const msg = document.createElement('div');
+  if (Array.isArray(lines) && lines.length === 1) {
+    const msg = document.createElement('span');
     msg.textContent = lines[0];
-    els.statusBanner.appendChild(msg);
+    text.appendChild(msg);
   } else if (Array.isArray(lines) && lines.length > 0) {
     const list = document.createElement('ul');
     list.className = 'banner-list';
@@ -369,14 +234,30 @@ function showBanner(theme, title, lines) {
       item.textContent = line;
       list.appendChild(item);
     }
-    els.statusBanner.appendChild(list);
+    text.appendChild(list);
   }
 
-  els.statusBanner.classList.remove('hidden');
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'metia-toast-close';
+  close.setAttribute('aria-label', 'Close');
+  close.addEventListener('click', clearBanner);
+
+  els.statusBanner.append(text, close);
+
+  if (autoClose) {
+    const progress = document.createElement('span');
+    progress.className = 'metia-toast-progress';
+    els.statusBanner.appendChild(progress);
+    startToastTimer(TOAST_AUTO_CLOSE_MS);
+  }
 }
 
 function clearBanner() {
-  els.statusBanner.className = 'banner hidden';
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = 0;
+  toastRemaining = 0;
+  els.statusBanner.className = 'metia-toast hidden';
   els.statusBanner.replaceChildren();
 }
 
@@ -503,6 +384,7 @@ function updateDirtyState() {
   if (!state.cleanSnapshot) return;
   const dirty = normalizeForComparison(buildPayload()) !== state.cleanSnapshot;
   state.settingsDirty = dirty;
+  els.settingsSaveBar.classList.toggle('hidden', !dirty);
   refreshDirtyBadge();
   if (!state.busy) {
     els.saveBtn.disabled = !dirty;
@@ -512,6 +394,11 @@ function updateDirtyState() {
 
 function refreshDirtyBadge() {
   els.dirtyBadge.classList.toggle('hidden', !(state.settingsDirty || isTemplatesDirty()));
+}
+
+/** The batching settings apply only while batching is on, so they show only then. */
+function syncBatchingDetail() {
+  els.batchingDetail.classList.toggle('hidden', !els.batchingEnabled.checked);
 }
 
 function applyConfigToForm(config) {
@@ -538,6 +425,7 @@ function applyConfigToForm(config) {
 
   const batching = config.Batching || {};
   els.batchingEnabled.checked = Boolean(batching.Enabled);
+  syncBatchingDetail();
   for (const field of BATCHING_FIELDS) {
     const stored = batching[field.key];
     field.input.value = String(stored === undefined || stored === null ? field.fallback : stored);
@@ -773,6 +661,18 @@ function selectTab(tab) {
 // ---- Template model ---------------------------------------------------------------------------------------
 
 function wireEvents() {
+  // A toast's countdown pauses while the pointer rests on it, as its countdown bar does.
+  els.statusBanner.addEventListener('mouseenter', () => {
+    if (!toastTimer) return;
+    clearTimeout(toastTimer);
+    toastTimer = 0;
+    toastRemaining -= Date.now() - toastStarted;
+  });
+  els.statusBanner.addEventListener('mouseleave', () => {
+    if (toastTimer || toastRemaining <= 0) return;
+    startToastTimer(toastRemaining);
+  });
+
   els.tabSettingsBtn.addEventListener('click', () => selectTab('settings'));
   els.tabTemplatesBtn.addEventListener('click', () => selectTab('templates'));
 
@@ -828,7 +728,10 @@ function wireEvents() {
     updateDirtyState();
     renderPreview();
   });
-  els.batchingEnabled.addEventListener('change', updateDirtyState);
+  els.batchingEnabled.addEventListener('change', () => {
+    syncBatchingDetail();
+    updateDirtyState();
+  });
   for (const field of BATCHING_FIELDS) {
     field.input.addEventListener('input', updateDirtyState);
   }
@@ -866,8 +769,7 @@ function wireEvents() {
   });
 }
 
-inheritParentTheme();
-setupIframeAutoResize();
+window.tjkEmbedInShoko();
 renderEventToggles();
 populateCardSelect();
 renderTokenChips();

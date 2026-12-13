@@ -215,7 +215,7 @@ internal static class SettingsPageEndpoints
     private static string LoadEmbeddedHtml()
     {
         var html = ReadResource(ResourceName);
-        foreach (var file in new[] { "settings.css", "template-editor.js", "settings.js" })
+        foreach (var file in new[] { "tokens.css", "brand.css", "settings.css", "embed.js", "template-editor.js", "settings.js" })
             html = html.Replace($"/* @{file} */", ReadResource($"Metia.Web.{file}"), StringComparison.Ordinal);
         return html;
     }

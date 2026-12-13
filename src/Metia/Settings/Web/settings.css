@@ -1,399 +1,71 @@
-:root {
-  color-scheme: dark;
-  --panel-background: #2c333e;
-  --panel-background-alt: #282e38;
-  --panel-border: #21242b;
-  --panel-text: #cfd8e3;
-  --panel-text-primary: #44a3ff;
-  --panel-text-important: #10c469;
-  --panel-text-warning: #f9c851;
-  --panel-text-danger: #ff6c6c;
-  --panel-input: #1e2027;
-  --panel-toggle-background: #85c3ff1a;
-  --panel-toggle-background-alt: #282e38;
-  --panel-toggle-background-hover: #bacfe41a;
-  --panel-toggle-text: #a9d5ff;
-  --panel-toggle-text-alt: #cfd8e3;
-  --button-primary: #44a3ff;
-  --button-primary-border: #21242b;
-  --button-primary-hover: #64b3ff;
-  --button-primary-text: #010f1c;
-  --button-secondary: #353d4a;
-  --button-secondary-border: #282c34;
-  --button-secondary-hover: #404a59;
-  --button-secondary-text: #cfd8e3;
-  --button-danger: #ff6c6c;
-  --button-danger-border: #21242b;
-  --button-danger-hover: #fa7676;
-  --button-danger-text: #010f1c;
-  /* Defaults are Shoko Gray's; inside Shoko, inheritParentTheme copies the active theme over all of these. */
-}
+/*
+ * Metia's own page styles. The page itself comes from the Shoko page kit: tokens.css (colours from the Shoko theme)
+ * and brand.css (shell, top bar, tabs, panels, fields, buttons, toggle rows, status, toasts and save bar).
+ * This file adds only what the kit does not define: tabs drawn as buttons, the status toast's tones, the template
+ * editor and the Discord preview. Every colour is a --tjk-* token, except the preview's, which are Discord's.
+ */
 
-*, *::before, *::after { box-sizing: border-box; }
+.metia .hidden { display: none !important; }
 
-body {
-  margin: 0;
-  padding: 1.5rem;
-  font-family: var(--shoko-font, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif);
-  font-size: 0.9375rem;
-  line-height: 1.5;
-  color: var(--panel-text);
-  background: var(--panel-background-alt);
-}
-
-body.embedded { background: transparent; }
-
-html.embedded-autoresize,
-html.embedded-autoresize body {
-  overflow-y: hidden;
-}
-
-.container {
-  display: flex;
-  flex-direction: column;
-  gap: 1.25rem;
-}
-
-main.container {
-  max-width: 76rem;
-  margin: 0 auto;
-}
-
-#settings-form {
-  width: 100%;
-  max-width: 44rem;
-}
-
-.page-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-}
-
-.page-title {
-  margin: 0;
-  font-size: 1.25rem;
+/* ---- Tabs ------------------------------------------------------------------------------------------------ */
+/* The kit draws tabs as links; Metia's are buttons, because they switch panels in place. */
+.metia-tab {
+  margin-bottom: -1px;
+  padding: 8px 14.4px;
+  font-size: .875rem;
   font-weight: 500;
-}
-
-.page-subtitle {
-  margin: 0.15rem 0 0;
-  font-size: 0.85rem;
-  opacity: 0.75;
-}
-
-.dirty-badge {
-  font-size: 0.75rem;
-  font-weight: 500;
-  padding: 0.2rem 0.55rem;
-  border-radius: 999px;
-  border: 1px solid var(--panel-text-warning);
-  color: var(--panel-text-warning);
-  white-space: nowrap;
-}
-
-.card {
-  background: var(--panel-background);
-  border: 1px solid var(--panel-border);
-  border-radius: 0.5rem;
-  padding: 1.25rem;
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-}
-
-/* Section titles as Shoko's SettingsSection draws them: its semibold (500) in plain panel text, a step above the
-   body-weight (400) labels of the settings under them. */
-.card-title {
-  margin: 0;
-  font-size: 1.0625rem;
-  font-weight: 500;
-  color: var(--panel-text);
-}
-
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-}
-
-.field-label {
-  font-size: 0.875rem;
-  font-weight: 400;
-}
-
-.field-desc {
-  margin: 0;
-  font-size: 0.8rem;
-  opacity: 0.75;
-}
-
-.input-row {
-  display: flex;
-  gap: 0.5rem;
-  align-items: stretch;
-}
-
-input[type="text"],
-input[type="url"],
-input[type="number"],
-input[type="password"],
-select,
-textarea {
-  width: 100%;
-  min-width: 0;
-  padding: 0.55rem 0.75rem;
-  border-radius: 0.375rem;
-  border: 1px solid var(--panel-border);
-  background: var(--panel-input);
-  color: var(--panel-text);
-  font-size: 0.875rem;
-  font-family: inherit;
-}
-
-input:focus,
-select:focus,
-textarea:focus {
-  outline: 2px solid var(--panel-text-primary);
-  outline-offset: -1px;
-}
-
-.field-error {
-  margin: 0;
-  font-size: 0.8rem;
-  color: var(--panel-text-danger);
-}
-
-.toggle-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.65rem;
-}
-
-.toggle-item {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 0.65rem 0.75rem;
-  border-radius: 0.375rem;
-  background: var(--panel-background-alt);
-  border: 1px solid var(--panel-border);
-  cursor: pointer;
-}
-
-.toggle-meta {
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-}
-
-.toggle-name {
-  font-size: 0.875rem;
-  font-weight: 400;
-}
-
-.toggle-desc {
-  font-size: 0.78rem;
-  opacity: 0.75;
-}
-
-.toggle-item input[type="checkbox"] {
-  flex-shrink: 0;
-  width: 1.15rem;
-  height: 1.15rem;
-  margin-top: 0.15rem;
-  accent-color: var(--button-primary);
-  cursor: pointer;
-}
-
-.banner {
-  padding: 0.75rem 1rem;
-  border-radius: 0.5rem;
-  border: 1px solid var(--panel-border);
-  background: var(--panel-background);
-  font-size: 0.875rem;
-}
-
-.banner-title {
-  font-weight: 500;
-  margin: 0 0 0.25rem;
-}
-
-.banner-list {
-  margin: 0.35rem 0 0 1.1rem;
-  padding: 0;
-}
-
-.banner.theme-important {
-  border-color: var(--panel-text-important);
-  color: var(--panel-text-important);
-}
-
-.banner.theme-warning {
-  border-color: var(--panel-text-warning);
-  color: var(--panel-text-warning);
-}
-
-.banner.theme-danger {
-  border-color: var(--panel-text-danger);
-  color: var(--panel-text-danger);
-}
-
-.banner.theme-primary {
-  border-color: var(--panel-text-primary);
-  color: var(--panel-text-primary);
-}
-
-.actions-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-}
-
-.btn-group {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-
-button {
-  border: 1px solid var(--panel-border);
-  border-radius: 0.375rem;
-  padding: 0.5rem 0.9rem;
-  font-size: 0.875rem;
-  font-weight: 500;
-  font-family: inherit;
-  cursor: pointer;
-  transition: background-color 0.15s ease, opacity 0.15s ease;
-}
-
-button:focus-visible {
-  outline: 2px solid var(--panel-text-primary);
-  outline-offset: 2px;
-}
-
-button:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.btn-primary {
-  border-color: var(--button-primary-border);
-  background: var(--button-primary);
-  color: var(--button-primary-text);
-}
-
-.btn-primary:hover:not(:disabled) { background: var(--button-primary-hover); }
-
-.btn-secondary {
-  border-color: var(--button-secondary-border);
-  background: var(--button-secondary);
-  color: var(--button-secondary-text);
-}
-
-.btn-secondary:hover:not(:disabled) { background: var(--button-secondary-hover); }
-
-.btn-warning {
-  background: var(--button-secondary);
-  color: var(--panel-text-warning);
-  border-color: var(--panel-text-warning);
-}
-
-.btn-warning:hover:not(:disabled) { background: var(--button-secondary-hover); }
-
-.btn-danger {
-  border-color: var(--button-danger-border);
-  background: var(--button-danger);
-  color: var(--button-danger-text);
-}
-
-.btn-danger:hover:not(:disabled) { background: var(--button-danger-hover); }
-
-.confirm-box {
-  padding: 0.75rem 1rem;
-  border-radius: 0.5rem;
-  border: 1px solid var(--panel-text-warning);
-  background: var(--panel-background);
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  font-size: 0.875rem;
-}
-
-/* The tabs belong to the header: the tab bar's rule is the only divider, close under the subtitle. */
-.tab-bar {
-  display: flex;
-  gap: 0.25rem;
-  margin-top: -0.5rem;
-  border-bottom: 1px solid var(--panel-border);
-}
-
-.tab-btn {
-  background: transparent;
-  color: var(--panel-text);
+  color: var(--tjk-text);
+  background: none;
   border: 0;
   border-bottom: 2px solid transparent;
-  border-radius: 0.375rem 0.375rem 0 0;
+  cursor: pointer;
 }
+.metia-tab:hover:not(:disabled) { color: var(--tjk-accent); }
+.metia-tab[aria-selected="true"] { color: var(--tjk-accent); border-bottom-color: var(--tjk-accent); }
+.metia-tab:disabled { opacity: .45; cursor: default; }
 
-.tab-btn[aria-selected="true"] {
-  color: var(--panel-text-primary);
-  border-bottom-color: var(--panel-text-primary);
-}
+/* ---- Status toast ---------------------------------------------------------------------------------------- */
+/* One toast at a time (brand.css draws it), coloured by the Shoko message theme the server sends. The icons are the
+   Web UI's (Material Design Icons), drawn as masks so they take the tone's colour. */
+.metia-toast { --toast-tone: var(--tjk-accent); --toast-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M11,9H13V7H11M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M11,17H13V11H11V17Z'/%3E%3C/svg%3E"); }
+.metia-toast.theme-important { --toast-tone: var(--tjk-success); --toast-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M20,12A8,8 0 0,1 12,20A8,8 0 0,1 4,12A8,8 0 0,1 12,4C12.76,4 13.5,4.11 14.2,4.31L15.77,2.74C14.61,2.26 13.34,2 12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12M7.91,10.08L6.5,11.5L11,16L21,6L19.59,4.58L11,13.17L7.91,10.08Z'/%3E%3C/svg%3E"); }
+.metia-toast:is(.theme-warning, .theme-danger) { --toast-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M11,15H13V17H11V15M11,7H13V13H11V7M12,2C6.47,2 2,6.5 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,20A8,8 0 0,1 4,12A8,8 0 0,1 12,4A8,8 0 0,1 20,12A8,8 0 0,1 12,20Z'/%3E%3C/svg%3E"); }
+.metia-toast.theme-warning { --toast-tone: var(--tjk-warning); }
+.metia-toast.theme-danger { --toast-tone: var(--tjk-error); }
+.metia-toast::before { content: ""; flex: 0 0 20px; width: 20px; height: 20px; background: var(--toast-tone); -webkit-mask: var(--toast-icon) center / contain no-repeat; mask: var(--toast-icon) center / contain no-repeat; }
+.metia-toast .metia-toast-progress { background: var(--toast-tone); animation-duration: 4s; }
+.metia-toast-close::before { content: ""; display: block; width: 16px; height: 16px; background: currentColor; -webkit-mask: var(--close-icon) center / contain no-repeat; mask: var(--close-icon) center / contain no-repeat; }
+.metia-toast-close { --close-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z'/%3E%3C/svg%3E"); }
+.banner-list { margin: 4px 0 0; padding-left: 18px; }
 
-textarea {
-  resize: vertical;
-  line-height: 1.4;
-}
+/* ---- Templates tab --------------------------------------------------------------------------------------- */
 
-textarea.mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
-  font-size: 0.8rem;
-}
-
-/* ---- Templates tab ----------------------------------------------------------------------------------- */
-
-.templates-panel {
-  container-type: inline-size;
-  display: flex;
-  flex-direction: column;
-  gap: 1.25rem;
-  min-width: 0;
-}
+.templates-panel { container-type: inline-size; }
 
 .template-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  justify-content: space-between;
-  gap: 0.75rem 1.5rem;
+  gap: 12px 24px;
 }
+.card-picker { flex: 0 1 15rem; min-width: 11rem; }
+.toolbar-end { margin-left: auto; }
 
-.card-picker {
-  flex: 1 1 14rem;
-  max-width: 20rem;
-}
+/* The reset confirmation takes the save bar's place while it is open. */
+.templates-panel:has(#reset-confirm-box:not(.hidden)) #templates-save-bar { display: none; }
 
-/* Visual / Raw JSON: two real toggle buttons on a track, with a thumb that slides under the pressed one.
-   Coloured with the toggle variables Shoko's own pill toggles use, so a theme styles both alike. */
+/* Visual / Raw JSON: two real toggle buttons on a track, with a thumb that slides under the pressed one. */
 .segmented {
   position: relative;
   display: grid;
   grid-template-columns: 1fr 1fr;
   column-gap: 4px;
   padding: 3px;
-  border: 1px solid var(--panel-border);
-  border-radius: 0.5rem;
-  background: var(--panel-toggle-background-alt);
+  background: var(--tjk-input);
+  border: 1px solid var(--tjk-edge);
+  border-radius: var(--tjk-radius-md);
   isolation: isolate;
 }
-
 .segmented-thumb {
   position: absolute;
   z-index: 0;
@@ -401,310 +73,131 @@ textarea.mono {
   bottom: 3px;
   left: 3px;
   width: calc((100% - 10px) / 2);
-  border-radius: 0.375rem;
-  background: var(--panel-toggle-background);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
-  transition: transform 0.22s cubic-bezier(0.25, 1, 0.5, 1);
+  background: var(--tjk-secondary);
+  border-radius: 4px;
+  box-shadow: 0 1px 2px rgb(0 0 0 / .25);
 }
-
 /* One button width plus the gap. Percentages here are of the thumb itself. */
-.segmented:has(.segmented-btn:last-of-type[aria-pressed="true"]) .segmented-thumb {
-  transform: translateX(calc(100% + 4px));
-}
-
+.segmented:has(.segmented-btn:last-of-type[aria-pressed="true"]) .segmented-thumb { transform: translateX(calc(100% + 4px)); }
 .segmented-btn {
   position: relative;
   z-index: 1;
   min-width: 6.5rem;
-  padding: 0.4rem 1rem;
-  border: 0;
-  border-radius: 0.375rem;
+  height: 28px;
+  padding: 0 1rem;
+  font: inherit;
+  font-size: .875rem;
+  font-weight: 500;
+  color: var(--tjk-muted);
   background: transparent;
-  color: var(--panel-toggle-text-alt);
-  transition: background-color 0.15s ease, color 0.15s ease;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
 }
-
-.segmented-btn[aria-pressed="false"]:hover:not(:disabled) { background: var(--panel-toggle-background-hover); }
-
-.segmented-btn[aria-pressed="true"] { color: var(--panel-toggle-text); }
-
-@media (prefers-reduced-motion: reduce) {
-  .segmented-thumb { transition: none; }
+.segmented-btn[aria-pressed="true"] { color: var(--tjk-text); }
+.segmented-btn:disabled { opacity: .45; cursor: default; }
+@media (prefers-reduced-motion: no-preference) {
+  .segmented-thumb { transition: transform .22s cubic-bezier(.25, 1, .5, 1); }
 }
 
 /* Inside Shoko the page is about 700px wide, so editor and preview stack. Opened in its own tab, the preview
    moves beside the editor and stays in view while the fields scroll by. */
-.template-workspace {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 1.25rem;
-}
-
-.template-main {
-  display: flex;
-  flex-direction: column;
-  gap: 1.25rem;
-  min-width: 0;
-}
-
+.template-workspace { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
+.template-main { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
 @container (min-width: 62rem) {
-  .template-workspace {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 34rem);
-    align-items: start;
-  }
-
-  .preview-card {
-    position: sticky;
-    top: 1rem;
-  }
+  .template-workspace { grid-template-columns: minmax(0, 1fr) minmax(0, 34rem); align-items: start; }
+  .preview-card { position: sticky; top: 16px; }
 }
+.preview-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
 
-.preview-heading {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 1rem;
-}
-
-.template-editor {
-  display: flex;
-  flex-direction: column;
-  gap: 1.5rem;
-}
-
-.editor-group {
-  display: flex;
-  flex-direction: column;
-  gap: 0.85rem;
-}
-
-.editor-group + .editor-group {
-  padding-top: 1.5rem;
-  border-top: 1px solid var(--panel-border);
-}
-
-.group-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-}
-
-.group-title {
-  margin: 0;
-  font-size: 1.0625rem;
-  font-weight: 500;
-}
-
-.group-count {
-  margin-left: 0.4rem;
-  font-size: 0.8rem;
-  font-weight: 400;
-  opacity: 0.65;
-  font-variant-numeric: tabular-nums;
-}
-
-.btn-small {
-  padding: 0.3rem 0.75rem;
-  font-size: 0.8rem;
-}
+.template-editor { display: flex; flex-direction: column; gap: 24px; }
+.editor-group { display: flex; flex-direction: column; gap: 14px; }
+.editor-group + .editor-group { padding-top: 24px; border-top: 1px solid var(--tjk-edge); }
+.group-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.group-count { margin-left: 6px; font-size: .8rem; font-weight: 400; color: var(--tjk-muted); font-variant-numeric: tabular-nums; }
 
 .color-input {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 8px;
   max-width: 13rem;
-  padding: 0 0.5rem 0 0.4rem;
-  border: 1px solid var(--panel-border);
-  border-radius: 0.375rem;
-  background: var(--panel-input);
+  height: 36px;
+  padding: 0 8px 0 6px;
+  background: var(--tjk-input);
+  border: 1px solid var(--tjk-edge);
+  border-radius: var(--tjk-radius-md);
 }
-
-.color-input:focus-within {
-  outline: 2px solid var(--panel-text-primary);
-  outline-offset: -1px;
-}
-
-.color-input input[type="color"] {
-  flex-shrink: 0;
-  width: 1.5rem;
-  height: 1.5rem;
-  padding: 0;
-  border: 0;
-  border-radius: 0.3rem;
-  background: none;
-  cursor: pointer;
-}
-
+.color-input:focus-within { outline: 2px solid var(--tjk-accent); outline-offset: 2px; }
+.color-input input[type="color"] { flex-shrink: 0; width: 24px; height: 24px; padding: 0; background: none; border: 0; border-radius: 4px; cursor: pointer; }
 .color-input input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
-.color-input input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 0.3rem; }
-.color-input input[type="color"]::-moz-color-swatch { border: 0; border-radius: 0.3rem; }
-
-.color-input input[type="text"] {
-  padding-left: 0;
-  border: 0;
-  background: transparent;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  text-transform: uppercase;
-}
-
+.color-input input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 4px; }
+.color-input input[type="color"]::-moz-color-swatch { border: 0; border-radius: 4px; }
+.color-input input[type="text"] { width: 100%; min-width: 0; padding: 0; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .875rem; color: var(--tjk-text); text-transform: uppercase; background: transparent; border: 0; }
 .color-input input:focus { outline: none; }
 
-.toggle-pair {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
-  gap: 0.65rem;
-}
+.toggle-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 10px; }
+.metia-toggle:has(input:disabled) { opacity: .5; cursor: not-allowed; }
+.metia-toggle:has(input:disabled) input { cursor: not-allowed; }
 
-.toggle-item:has(input:disabled) {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
+.fields-list { display: flex; flex-direction: column; }
+.fields-list:empty::before { content: "No fields yet. Add one to show extra details on the card."; font-size: .8rem; color: var(--tjk-muted); }
 
-.toggle-item:has(input:disabled) input { cursor: not-allowed; }
-
-.check-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  font-size: 0.8rem;
-  cursor: pointer;
-}
-
-.check-label input { accent-color: var(--button-primary); }
-
-.fields-list {
-  display: flex;
-  flex-direction: column;
-}
-
-.fields-list:empty::before {
-  content: "No fields yet. Add one to show extra details on the card.";
-  font-size: 0.8rem;
-  opacity: 0.65;
-}
-
-/* Rows are separated by hairlines rather than boxed, so the editor card holds no cards of its own. */
+/* Rows are separated by hairlines rather than boxed, so the editor panel holds no panels of its own. */
 .field-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-  gap: 0.4rem 0.5rem;
-  padding: 0.75rem 0;
-  border-top: 1px solid var(--panel-border);
+  gap: 6px 8px;
+  padding: 12px 0;
+  border-top: 1px solid var(--tjk-edge);
 }
-
-.field-row:first-child {
-  padding-top: 0;
-  border-top: 0;
-}
-
-.field-row-actions {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: center;
-  gap: 0.15rem;
-}
-
-.field-row-actions .check-label { margin-right: auto; }
+.field-row:first-child { padding-top: 0; border-top: 0; }
+.field-row-actions { grid-column: 1 / -1; display: flex; align-items: center; gap: 2px; }
+/* Inline: a small switch with its label, left of the row buttons. */
+.check-label { display: inline-flex; align-items: center; gap: 8px; margin-right: auto; font-size: .8rem; cursor: pointer; }
 
 .icon-btn {
   display: inline-grid;
   place-items: center;
-  width: 1.85rem;
-  height: 1.85rem;
+  width: 30px;
+  height: 30px;
   padding: 0;
-  border-color: transparent;
+  color: var(--tjk-text);
   background: transparent;
-  color: var(--panel-text);
-  opacity: 0.7;
-}
-
-.icon-btn::before {
-  content: "";
-  width: 1rem;
-  height: 1rem;
-  background: currentColor;
-  -webkit-mask: var(--icon) center / contain no-repeat;
-  mask: var(--icon) center / contain no-repeat;
-}
-
-.icon-btn:hover:not(:disabled) {
-  background: var(--button-secondary);
-  opacity: 1;
-}
-
-.icon-btn:disabled { opacity: 0.25; }
-
-.icon-btn[data-icon="up"] {
-  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 15 6-6 6 6'/%3E%3C/svg%3E");
-}
-
-.icon-btn[data-icon="down"] {
-  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-}
-
-.icon-btn[data-icon="remove"] {
-  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3'/%3E%3C/svg%3E");
-}
-
-.icon-btn[data-icon="remove"]:hover:not(:disabled) { color: var(--panel-text-danger); }
-
-textarea {
-  resize: vertical;
-  line-height: 1.4;
-}
-
-textarea.mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
-  font-size: 0.8rem;
-}
-
-.drawer { display: block; }
-
-.drawer-summary {
-  font-size: 1rem;
-  font-weight: 500;
+  border: 0;
+  border-radius: var(--tjk-radius-md);
+  opacity: .7;
   cursor: pointer;
 }
+.icon-btn::before { content: ""; width: 16px; height: 16px; background: currentColor; -webkit-mask: var(--icon) center / contain no-repeat; mask: var(--icon) center / contain no-repeat; }
+.icon-btn:hover:not(:disabled) { background: var(--tjk-secondary); opacity: 1; }
+.icon-btn:disabled { opacity: .25; cursor: default; }
+.icon-btn[data-icon="up"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 15 6-6 6 6'/%3E%3C/svg%3E"); }
+.icon-btn[data-icon="down"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); }
+.icon-btn[data-icon="remove"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3'/%3E%3C/svg%3E"); }
+.icon-btn[data-icon="remove"]:hover:not(:disabled) { color: var(--tjk-error); }
 
-.drawer-body {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-  margin-top: 1rem;
-}
+textarea.metia-input { line-height: 1.4; }
+textarea.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: .8rem; }
 
-.token-groups {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-}
-
-.token-group-title {
-  margin: 0 0 0.3rem;
-  font-size: 0.8rem;
-  font-weight: 500;
-  opacity: 0.8;
-}
-
-.token-chip-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem;
-}
-
+.drawer { display: block; }
+.drawer-summary { font-size: 1.0625rem; font-weight: 500; cursor: pointer; }
+.drawer-body { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; }
+.token-groups { display: flex; flex-direction: column; gap: 12px; }
+.token-group-title { margin: 0 0 4px; font-size: .8rem; font-weight: 500; color: var(--tjk-muted); }
+.token-chip-list { display: flex; flex-wrap: wrap; gap: 6px; }
 .token-chip {
-  padding: 0.15rem 0.55rem;
-  border-radius: 999px;
-  font-size: 0.75rem;
-  font-weight: 500;
+  padding: 2px 9px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  border-color: var(--button-secondary-border);
-  background: var(--button-secondary);
-  color: var(--button-secondary-text);
+  font-size: .75rem;
+  font-weight: 500;
+  color: var(--tjk-secondary-text);
+  background: var(--tjk-secondary);
+  border: 1px solid var(--tjk-secondary-border);
+  border-radius: var(--tjk-radius-pill);
+  cursor: pointer;
 }
-
-.token-chip:hover:not(:disabled) { background: var(--button-secondary-hover); }
+.token-chip:hover:not(:disabled) { background: var(--tjk-secondary-hover); }
+.token-chip:disabled { opacity: .45; cursor: default; }
 
 /* ---- Discord message preview --------------------------------------------------------------------------- */
 /* Discord's own dark theme values, so the preview reads as the real client rather than as part of Shoko. */
@@ -919,5 +412,3 @@ a.dc-embed-title { color: var(--dc-link); }
 }
 
 .dc-footer-separator { color: var(--dc-muted); }
-
-.hidden { display: none !important; }
