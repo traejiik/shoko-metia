@@ -357,6 +357,7 @@ function applyArtworkState() {
 function createFieldTextInput(index, part, placeholder, initialValue, applyValue) {
   const input = document.createElement('input');
   input.type = 'text';
+  input.className = 'metia-input';
   input.id = fieldElementId(index, part);
   input.placeholder = placeholder;
   input.value = initialValue;
@@ -399,6 +400,8 @@ function createFieldRow(field, index) {
   inlineLabel.htmlFor = fieldElementId(index, 'inline');
   const inlineCheckbox = document.createElement('input');
   inlineCheckbox.type = 'checkbox';
+  inlineCheckbox.className = 'metia-switch';
+  inlineCheckbox.setAttribute('role', 'switch');
   inlineCheckbox.id = fieldElementId(index, 'inline');
   inlineCheckbox.checked = field.Inline;
   inlineCheckbox.addEventListener('change', () => {
@@ -736,6 +739,8 @@ function renderTemplateText(template, tokens) {
 function updateTemplatesControls() {
   const dirty = isTemplatesDirty();
   refreshDirtyBadge();
+  // The save bar shows only while there is something to save or discard, an invalid Raw JSON edit included.
+  els.templatesSaveBar.classList.toggle('hidden', !dirty && state.templates.rawError === null);
   if (state.busy) return;
   applyArtworkState();
   els.templatesSaveBtn.disabled = !dirty || state.templates.rawError !== null;

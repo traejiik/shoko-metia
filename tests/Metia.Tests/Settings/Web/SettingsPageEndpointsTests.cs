@@ -39,7 +39,10 @@ public class SettingsPageEndpointsTests
     }
 
     [Theory]
+    [InlineData("tokens.css")]
+    [InlineData("brand.css")]
     [InlineData("settings.css")]
+    [InlineData("embed.js")]
     [InlineData("template-editor.js")]
     [InlineData("settings.js")]
     public void SettingsPage_InlinesEmbeddedAsset(string file)

@@ -163,39 +163,43 @@ function createHarness({
   navigator = {},
   parentWindow = null,
   MutationObserver = undefined,
+  frameElement: frameOverride = null,
   fetchHandler,
 } = {}) {
   const byId = new Map();
   const knownIds = [
-    ['dirty-badge', 'span', ['dirty-badge', 'hidden']],
-    ['status-banner', 'div', ['banner', 'hidden']],
-    ['auth-panel', 'section', ['card', 'hidden']],
-    ['auth-form', 'form', ['input-row']],
+    ['dirty-badge', 'span', ['metia-chip', 'hidden']],
+    ['status-banner', 'div', ['metia-toast', 'hidden']],
+    ['auth-panel', 'section', ['metia-panel', 'hidden']],
+    ['auth-form', 'form', ['metia-input-row']],
     ['auth-key-input', 'input', []],
-    ['auth-submit-btn', 'button', ['btn-primary']],
-    ['tab-bar', 'nav', ['tab-bar', 'hidden']],
-    ['tab-settings-btn', 'button', ['tab-btn']],
-    ['tab-templates-btn', 'button', ['tab-btn']],
-    ['settings-form', 'form', ['container', 'hidden']],
+    ['auth-submit-btn', 'button', ['metia-button']],
+    ['tab-bar', 'nav', ['metia-tabs', 'hidden']],
+    ['tab-settings-btn', 'button', ['metia-tab']],
+    ['tab-templates-btn', 'button', ['metia-tab']],
+    ['settings-form', 'form', ['metia-stack', 'hidden']],
+    ['settings-save-bar', 'div', ['metia-save-bar', 'hidden']],
     ['webhook-url', 'input', []],
-    ['webhook-reveal-btn', 'button', ['btn-secondary', 'hidden']],
-    ['webhook-clear-btn', 'button', ['btn-secondary', 'hidden']],
+    ['webhook-reveal-btn', 'button', ['metia-button', 'hidden']],
+    ['webhook-clear-btn', 'button', ['metia-button', 'hidden']],
     ['webui-base-url', 'input', []],
     ['sender-name', 'input', []],
     ['avatar-url', 'input', []],
     ['instance-name', 'input', []],
-    ['events-list', 'div', ['toggle-list']],
+    ['events-list', 'div', ['metia-toggle-list']],
     ['batching-enabled', 'input', []],
+    ['batching-detail', 'div', ['metia-detail', 'hidden']],
     ['batching-window', 'input', []],
-    ['batching-window-error', 'p', ['field-error', 'hidden']],
+    ['batching-window-error', 'p', ['metia-status', 'hidden']],
     ['batching-maxwait', 'input', []],
-    ['batching-maxwait-error', 'p', ['field-error', 'hidden']],
+    ['batching-maxwait-error', 'p', ['metia-status', 'hidden']],
     ['batching-minsize', 'input', []],
-    ['batching-minsize-error', 'p', ['field-error', 'hidden']],
-    ['test-webhook-btn', 'button', ['btn-secondary']],
-    ['discard-btn', 'button', ['btn-secondary']],
-    ['save-btn', 'button', ['btn-primary']],
-    ['templates-panel', 'section', ['container', 'hidden']],
+    ['batching-minsize-error', 'p', ['metia-status', 'hidden']],
+    ['test-webhook-btn', 'button', ['metia-button']],
+    ['discard-btn', 'button', ['metia-button']],
+    ['save-btn', 'button', ['metia-button']],
+    ['templates-panel', 'section', ['metia-stack', 'hidden']],
+    ['templates-save-bar', 'div', ['metia-save-bar', 'hidden']],
     ['template-card-select', 'select', []],
     ['template-mode-visual-btn', 'button', ['btn-secondary']],
     ['template-mode-raw-btn', 'button', ['btn-secondary']],
@@ -206,23 +210,23 @@ function createHarness({
     ['template-color-text', 'input', []],
     ['template-show-poster', 'input', []],
     ['template-show-backdrop', 'input', []],
-    ['template-artwork-note', 'p', ['field-desc', 'hidden']],
+    ['template-artwork-note', 'p', ['metia-help', 'hidden']],
     ['template-fields-list', 'div', []],
-    ['template-add-field-btn', 'button', ['btn-secondary']],
+    ['template-add-field-btn', 'button', ['metia-button']],
     ['template-field-count', 'span', []],
     ['template-raw-editor', 'div', ['hidden']],
-    ['template-raw-label', 'label', ['field-label']],
+    ['template-raw-label', 'label', []],
     ['template-raw-json', 'textarea', []],
-    ['template-raw-error', 'p', ['field-error', 'hidden']],
+    ['template-raw-error', 'p', ['metia-status', 'hidden']],
     ['token-drawer', 'details', []],
     ['token-groups', 'div', []],
     ['embed-preview', 'div', []],
-    ['reset-confirm-box', 'div', ['confirm-box', 'hidden']],
-    ['reset-cancel-btn', 'button', ['btn-secondary']],
-    ['reset-confirm-btn', 'button', ['btn-danger']],
-    ['reset-templates-btn', 'button', ['btn-warning']],
-    ['templates-discard-btn', 'button', ['btn-secondary']],
-    ['templates-save-btn', 'button', ['btn-primary']],
+    ['reset-confirm-box', 'div', ['metia-detail', 'hidden']],
+    ['reset-cancel-btn', 'button', ['metia-button']],
+    ['reset-confirm-btn', 'button', ['metia-button']],
+    ['reset-templates-btn', 'button', ['metia-button']],
+    ['templates-discard-btn', 'button', ['metia-button']],
+    ['templates-save-btn', 'button', ['metia-button']],
   ];
 
   const checkboxIds = ['batching-enabled', 'template-show-poster', 'template-show-backdrop'];
@@ -290,13 +294,13 @@ function createHarness({
 
   const documentElement = createMockElement('html', '', null);
   const body = createMockElement('body', '', null);
-  const frameElement = embedded ? { style: {} } : null;
+  const frameElement = embedded ? frameOverride ?? { style: {} } : null;
 
   const document = {
     documentElement,
     body,
     getElementById: id => byId.get(id) ?? null,
-    querySelector: selector => (selector === 'main.container' ? mainEl : null),
+    querySelector: selector => (selector === 'main.metia' ? mainEl : null),
     createElement: tag => {
       const node = createMockElement(tag, '', byId);
       let assignedId = '';
@@ -594,9 +598,11 @@ function fireInput(element, value) {
   element.dispatchEvent({ type: 'input' });
 }
 
+/** The toast's title and lines, in order. Its close button and progress bar carry no text. */
 function bannerLines(byId) {
-  const banner = byId.get('status-banner');
-  return banner.children.flatMap(child => (child.tagName === 'UL' ? child.children.map(li => li.textContent) : [child.textContent]));
+  const text = byId.get('status-banner').children.find(child => child.classList.contains('metia-toast-text'));
+  if (!text) return [];
+  return text.children.flatMap(child => (child.tagName === 'UL' ? child.children.map(li => li.textContent) : [child.textContent]));
 }
 
 test('settings.html script parses without syntax errors', () => {
@@ -724,7 +730,7 @@ test('validation errors from PUT render in status banner without discarding edit
   assert.equal(byId.get('webhook-url').value, 'http://invalid.example/webhook');
 });
 
-test('HTTP 401/403 switches to auth panel and setupIframeAutoResize respects embedding context', async () => {
+test('HTTP 401/403 switches to auth panel, and an embedded page scrolls inside its frame', async () => {
   const embeddedHarness = createHarness({
     embedded: true,
     fetchHandler: () => jsonResponse({}, 401),
@@ -733,8 +739,9 @@ test('HTTP 401/403 switches to auth panel and setupIframeAutoResize respects emb
 
   assert.equal(embeddedHarness.byId.get('auth-panel').classList.contains('hidden'), false);
   assert.equal(embeddedHarness.byId.get('settings-form').classList.contains('hidden'), true);
-  assert.equal(embeddedHarness.documentElement.classList.contains('embedded-autoresize'), true);
-  assert.equal(embeddedHarness.frameElement.style.height, '728px');
+  assert.equal(embeddedHarness.documentElement.classList.contains('metia-embedded'), true);
+  // Growing the frame would leave the sticky save bar and the toasts out of view, so its height is left to Shoko.
+  assert.equal(embeddedHarness.frameElement.style.height, undefined);
 
   const standaloneHarness = createHarness({
     embedded: false,
@@ -744,7 +751,7 @@ test('HTTP 401/403 switches to auth panel and setupIframeAutoResize respects emb
   await standaloneHarness.flush();
 
   assert.equal(standaloneHarness.byId.get('auth-panel').classList.contains('hidden'), false);
-  assert.equal(standaloneHarness.documentElement.classList.contains('embedded-autoresize'), false);
+  assert.equal(standaloneHarness.documentElement.classList.contains('metia-embedded'), false);
 });
 
 test('saving settings preserves existing Batching configuration in PUT payload', async () => {
@@ -1494,10 +1501,10 @@ function createThemedParent(initialValues) {
   };
 }
 
-test('embedded page copies the Shoko theme: colours, toggle and border variables, colour scheme and font', () => {
+test('embedded page copies the Shoko theme: colours, button and border variables, colour scheme and font', () => {
   const themed = createThemedParent({
     '--panel-background': '#f4f1ea',
-    '--panel-toggle-background': '#0000001a',
+    '--button-primary-hover': '#64b3ff',
     '--button-secondary-border': '#c9c2b4',
     'color-scheme': 'light',
     'font-family': 'Sora, ui-sans-serif, system-ui',
@@ -1506,10 +1513,11 @@ test('embedded page copies the Shoko theme: colours, toggle and border variables
   const root = harness.documentElement.style;
 
   assert.equal(root.getPropertyValue('--panel-background'), '#f4f1ea');
-  assert.equal(root.getPropertyValue('--panel-toggle-background'), '#0000001a');
+  assert.equal(root.getPropertyValue('--button-primary-hover'), '#64b3ff');
   assert.equal(root.getPropertyValue('--button-secondary-border'), '#c9c2b4');
   assert.equal(root.getPropertyValue('color-scheme'), 'light');
-  assert.equal(root.getPropertyValue('--shoko-font'), 'Sora, ui-sans-serif, system-ui');
+  assert.equal(root.getPropertyValue('font-family'), 'Sora, ui-sans-serif, system-ui');
+  assert.equal(harness.documentElement.classList.contains('metia-embedded'), true);
   // The theme the parent leaves out falls back to the built-in default rather than staying unset to an old value.
   assert.equal(root.properties.has('--panel-text'), false);
 });
@@ -2032,4 +2040,123 @@ test('Int32-overflowing batching input is blocked client-side without sending PU
   assert.equal(harness.requests.some(request => request.method === 'PUT'), false);
   assert.equal(byId.get('batching-window-error').textContent, 'Enter a whole number.');
   assert.equal(byId.get('status-banner').classList.contains('theme-danger'), true);
+});
+
+// The page kit: save bars, the batching detail box and status toasts.
+test('the settings save bar shows only while there are unsaved settings', async () => {
+  const harness = createAppHarness();
+  await harness.flush();
+  const { byId } = harness;
+  const saveBar = byId.get('settings-save-bar');
+
+  assert.equal(saveBar.classList.contains('hidden'), true);
+  fireInput(byId.get('instance-name'), 'Renamed');
+  assert.equal(saveBar.classList.contains('hidden'), false);
+  byId.get('discard-btn').click();
+  assert.equal(saveBar.classList.contains('hidden'), true);
+});
+
+test('batching settings show only while batching is on', async () => {
+  const off = createAppHarness();
+  await off.flush();
+  const detail = off.byId.get('batching-detail');
+  assert.equal(detail.classList.contains('hidden'), true);
+
+  off.byId.get('batching-enabled').checked = true;
+  off.byId.get('batching-enabled').dispatchEvent({ type: 'change' });
+  assert.equal(detail.classList.contains('hidden'), false);
+  assert.equal(off.byId.get('settings-save-bar').classList.contains('hidden'), false);
+
+  const config = defaultConfig();
+  config.Batching.Enabled = true;
+  const on = createAppHarness({ config });
+  await on.flush();
+  assert.equal(on.byId.get('batching-detail').classList.contains('hidden'), false);
+});
+
+test('the templates save bar shows only while there are template changes to save or discard', async () => {
+  const harness = await createLoadedTemplatesHarness();
+  const { byId } = harness;
+  const saveBar = byId.get('templates-save-bar');
+
+  assert.equal(saveBar.classList.contains('hidden'), true);
+  fireInput(byId.get('template-title'), 'Edited');
+  assert.equal(saveBar.classList.contains('hidden'), false);
+  byId.get('templates-discard-btn').click();
+  assert.equal(saveBar.classList.contains('hidden'), true);
+});
+
+test('a success toast closes on its own; a problem stays until it is closed', async () => {
+  const saved = await createLoadedTemplatesHarness();
+  fireInput(saved.byId.get('template-title'), 'Edited');
+  saved.byId.get('templates-save-btn').click();
+  await saved.flush();
+
+  const toast = saved.byId.get('status-banner');
+  assert.equal(toast.classList.contains('theme-important'), true);
+  const autoClose = saved.timers.find(timer => timer.delayMs === 4000);
+  assert.ok(autoClose, 'a success toast schedules its own close');
+  autoClose.callback();
+  assert.equal(toast.classList.contains('hidden'), true);
+
+  const failed = await createLoadedTemplatesHarness({
+    onTemplatesPut: () => jsonResponse({ Errors: { Body: ['Request body must not exceed 65536 bytes.'] } }, 413),
+  });
+  fireInput(failed.byId.get('template-title'), 'Edited');
+  failed.byId.get('templates-save-btn').click();
+  await failed.flush();
+
+  const problem = failed.byId.get('status-banner');
+  assert.equal(problem.classList.contains('theme-danger'), true);
+  assert.equal(failed.timers.some(timer => timer.delayMs === 4000), false);
+  problem.children.find(child => child.classList.contains('metia-toast-close')).click();
+  assert.equal(problem.classList.contains('hidden'), true);
+});
+
+test('an embedded page keeps its save bar and toasts inside the part of the frame Shoko shows', () => {
+  // Shoko makes the frame as tall as its settings menu, so its own scroller can hide the frame's bottom.
+  const scrollListeners = [];
+  const scroller = {
+    parentElement: null,
+    getBoundingClientRect: () => ({ top: 120, bottom: 865 }),
+    addEventListener: (type, fn) => scrollListeners.push(fn),
+  };
+  let frameBox = { top: 155, bottom: 1042 };
+  const frame = { style: {}, parentElement: { parentElement: scroller }, getBoundingClientRect: () => frameBox };
+  const parentWindow = {
+    innerHeight: 900,
+    document: { body: { className: 'theme-shoko-gray' }, styleSheets: [], querySelector: () => null, getElementById: () => null },
+    getComputedStyle: element => ({ overflowY: element === scroller ? 'auto' : 'visible', getPropertyValue: () => '' }),
+    addEventListener() {},
+  };
+  const harness = createHarness({ parentWindow, frameElement: frame });
+  const root = harness.documentElement.style;
+
+  assert.equal(root.getPropertyValue('--tjk-frame-hidden-top'), '0px');
+  assert.equal(root.getPropertyValue('--tjk-frame-hidden-bottom'), '177px');
+
+  // Scrolling Shoko's page down moves the frame up: its top hides and its bottom shows.
+  frameBox = { top: 0, bottom: 887 };
+  scrollListeners.forEach(fn => fn());
+  assert.equal(root.getPropertyValue('--tjk-frame-hidden-top'), '120px');
+  assert.equal(root.getPropertyValue('--tjk-frame-hidden-bottom'), '22px');
+  // The frame keeps the height Shoko gives it.
+  assert.equal(frame.style.height, undefined);
+});
+
+test('a success toast waits while the pointer rests on it', async () => {
+  const harness = await createLoadedTemplatesHarness();
+  const { byId } = harness;
+  fireInput(byId.get('template-title'), 'Edited');
+  byId.get('templates-save-btn').click();
+  await harness.flush();
+
+  const toast = byId.get('status-banner');
+  const scheduled = harness.timers.filter(timer => timer.delayMs === 4000).length;
+  toast.dispatchEvent({ type: 'mouseenter' });
+  toast.dispatchEvent({ type: 'mouseleave' });
+  const resumed = harness.timers.filter(timer => timer.delayMs > 0 && timer.delayMs <= 4000);
+  assert.equal(resumed.length, scheduled + 1, 'leaving the toast schedules the rest of its countdown');
+  resumed.at(-1).callback();
+  assert.equal(toast.classList.contains('hidden'), true);
 });

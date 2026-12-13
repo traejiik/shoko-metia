@@ -1,0 +1,156 @@
+/*
+ * Family styling for the tjk Shoko Server plugins, from tjk-plugins/design/page-kit/shoko/plugin-files/brand.css
+ * (kept local), with its classes renamed to Metia's metia- prefix. The --tjk-* tokens keep their names.
+ *
+ * Needs tokens.css first. Metia-only components (the template editor, the Discord preview) live in settings.css.
+ */
+
+/* Page shell -------------------------------------------------------------------------------- */
+html { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+/* On its own the page sits on Shoko's page colour. Inside the Web UI (embed.js) it is transparent. */
+html:not(.metia-embedded) body { background: var(--panel-background-alt, #282e38); }
+body { margin: 0; padding: 24px; }
+
+.metia {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    max-width: 76rem;
+    margin: 0 auto;
+    color: var(--tjk-text);
+    font-size: .9375rem;
+    line-height: 1.5;
+}
+.metia *, .metia *::before, .metia *::after { box-sizing: border-box; }
+.metia [hidden] { display: none !important; }
+.metia :is(h1, h2, h3, p) { margin: 0; }
+.metia h1 { font-size: 1.25rem; font-weight: 500; }
+.metia h2 { font-size: 1.0625rem; font-weight: 500; }
+.metia a { color: var(--tjk-accent); overflow-wrap: anywhere; }
+.metia :is(button, input, select, textarea) { font: inherit; }
+.metia :is(button, input, select, textarea, summary, a):focus-visible { outline: 2px solid var(--tjk-accent); outline-offset: 2px; }
+
+/* Top bar: plugin icon and name on the left. On the right, exactly one of: a status chip (.metia-chip), one
+   button (.metia-button), or nothing. No buttons that repeat a tab or page. The icon is the plugin's own logo,
+   28px, in currentColor. The chip or button is never taller than the logo, so the bar is 28px whichever the
+   right side holds, with 12px above its border and the heading 20px below it. */
+.metia-topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--tjk-edge); }
+.metia-topbar > * { min-height: 28px; }
+.metia-topbar .metia-button { position: relative; min-height: 28px; height: 28px; padding: 0 12px; font-size: .8125rem; }
+/* The button's hit area still reaches 44px, beyond its 28px face. */
+.metia-topbar .metia-button::before { content: ""; position: absolute; inset: -8px 0; }
+.metia-identity { display: flex; align-items: center; gap: 12px; min-width: 0; font-size: 1rem; font-weight: 600; }
+.metia-logo { width: 28px; height: 28px; flex: 0 0 28px; color: currentColor; fill: currentColor; }
+
+/* Page heading: says what the page does, never the plugin name again. Shoko's sizes: 20px over 13.6px. */
+.metia-header { display: flex; flex-direction: column; gap: 2px; }
+.metia-header .metia-help { font-size: .85rem; }
+
+/* Tabs, for plugins with more than one page, drawn like Shoko's. */
+.metia-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--tjk-edge); }
+.metia-tabs a { margin-bottom: -1px; padding: 8px 14.4px; font-size: .875rem; font-weight: 500; color: var(--tjk-text); text-decoration: none; border-bottom: 2px solid transparent; }
+.metia-tabs a:hover { color: var(--tjk-accent); }
+.metia-tabs a[aria-current="page"] { color: var(--tjk-accent); border-bottom-color: var(--tjk-accent); }
+
+/* Layout ------------------------------------------------------------------------------------ */
+/* Settings sit in one 44rem column at the page's left edge, as on Shoko's settings pages.
+   A page whose content needs the width (tables, previews) uses .metia-stack alone. */
+.metia-stack { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.metia-column { max-width: 44rem; }
+
+/* Surfaces ---------------------------------------------------------------------------------- */
+/* Panels group settings. A page with one group of settings needs none: its fields sit on the page. */
+.metia-panel { display: flex; flex-direction: column; gap: 16px; min-width: 0; padding: 20px; background: var(--tjk-surface); border: 1px solid var(--tjk-edge); border-radius: var(--tjk-radius-lg); }
+.metia-help { font-size: .8rem; color: var(--tjk-muted); max-width: 65ch; }
+/* Revealed detail: what opens under a toggle (sub-settings, confirmations). Shown only while it applies. */
+.metia-detail { display: flex; flex-direction: column; gap: 16px; padding: 16px; background: var(--tjk-ground); border: 1px solid var(--tjk-edge); border-radius: var(--tjk-radius-md); }
+
+/* Controls ---------------------------------------------------------------------------------- */
+.metia-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.metia-field > label { font-size: .875rem; }
+.metia-input { width: 100%; min-width: 0; height: 36px; padding: 8px 12px; font-size: .875rem; color: var(--tjk-text); background: var(--tjk-input); border: 1px solid var(--tjk-edge); border-radius: var(--tjk-radius-md); }
+textarea.metia-input { height: auto; min-height: 88px; resize: vertical; }
+select.metia-input { padding-block: 0; }
+.metia-input[aria-invalid="true"] { border-color: var(--tjk-error); }
+.metia-input-row { display: flex; gap: 8px; }
+.metia-input-row > .metia-input { flex: 1 1 auto; }
+
+.metia-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 34.5px; padding: 8px 14.4px; font-size: .875rem; font-weight: 500; color: var(--tjk-secondary-text); text-decoration: none; background: var(--tjk-secondary); border: 1px solid var(--tjk-secondary-border); border-radius: var(--tjk-radius-md); cursor: pointer; }
+.metia-button:hover { background: var(--tjk-secondary-hover); }
+.metia-button:disabled { opacity: .45; cursor: default; }
+.metia-button svg { width: 16px; height: 16px; flex: 0 0 16px; }
+.metia-button-primary { color: var(--tjk-primary-text); background: var(--tjk-primary); border-color: var(--tjk-primary-border); }
+.metia-button-primary:hover { background: var(--tjk-primary-hover); }
+.metia-button-danger { color: var(--tjk-danger-text); background: var(--tjk-danger); border-color: var(--tjk-danger-border); }
+.metia-button-danger:hover { background: var(--tjk-danger-hover); }
+/* Caution: for an action that throws work away, before it asks to confirm. */
+.metia-button-warning { color: var(--tjk-warning); background: transparent; border-color: var(--tjk-warning); }
+.metia-button-warning:hover { background: color-mix(in srgb, var(--tjk-warning) 12%, transparent); }
+.metia-icon-button { width: 34.5px; padding: 0; }
+.metia-row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+/* Toggle row: the name and help on the left, the switch on the right, as in the Web UI's settings. */
+.metia-toggle { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 12px; background: var(--tjk-ground); border: 1px solid var(--tjk-edge); border-radius: var(--tjk-radius-md); cursor: pointer; }
+.metia-toggle > span { display: flex; flex-direction: column; min-width: 0; font-size: .875rem; }
+.metia-toggle .metia-help { font-size: .78rem; }
+.metia-toggle-list { display: flex; flex-direction: column; gap: 10px; }
+.metia-switch { appearance: none; position: relative; flex: 0 0 42px; width: 42px; height: 24px; margin: 0; background: color-mix(in srgb, var(--tjk-text) 22%, transparent); border: 1px solid var(--tjk-edge); border-radius: var(--tjk-radius-pill); cursor: pointer; }
+.metia-switch::before { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; background: var(--tjk-text); border-radius: 50%; }
+.metia-switch:checked { background: var(--tjk-accent); border-color: var(--tjk-accent); }
+.metia-switch:checked::before { transform: translateX(18px); background: var(--tjk-surface); }
+
+/* Status ------------------------------------------------------------------------------------ */
+/* Set data-tone; never colour status by hand. Status always comes with words. */
+.metia-status[data-tone="success"] { color: var(--tjk-success); }
+.metia-status[data-tone="warning"] { color: var(--tjk-warning); }
+.metia-status[data-tone="error"] { color: var(--tjk-error); }
+.metia-status { font-size: .8rem; }
+.metia-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 12px; font-size: .8125rem; color: var(--tjk-muted); background: var(--tjk-pill); border: 1px solid var(--tjk-edge); border-radius: var(--tjk-radius-pill); }
+.metia-chip[data-tone]::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.metia-chip[data-tone="success"] { color: var(--tjk-success); }
+.metia-chip[data-tone="warning"] { color: var(--tjk-warning); }
+.metia-chip[data-tone="error"] { color: var(--tjk-error); }
+
+/* Toasts (toast.js): compact cards at the bottom centre of the page, in the spirit of Sonner, with a countdown bar.
+   The Web UI cannot show its own toasts for a page in its iframe. Inside the Web UI, embed.js adds whatever part
+   of the frame is scrolled out of view, so toasts stay on screen. */
+.metia-toasts { position: fixed; left: 50%; bottom: calc(24px + var(--tjk-frame-hidden-bottom, 0px)); z-index: 10; display: flex; flex-direction: column; align-items: center; gap: 8px; width: min(380px, calc(100vw - 32px)); transform: translateX(-50%); pointer-events: none; }
+/* While a save bar shows, toasts sit above it: its 16px offset, its height and a 12px gap. */
+.metia:has(.metia-save-bar:not([hidden], .hidden)) .metia-toasts { bottom: calc(94px + var(--tjk-frame-hidden-bottom, 0px)); }
+.metia-toast { position: relative; display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 14px 14px 16px 16px; overflow: hidden; color: var(--tjk-text); background: var(--tjk-surface); border: 1px solid var(--tjk-edge); border-radius: var(--tjk-radius-lg); box-shadow: 0 4px 12px #0000001f, 0 12px 32px #00000033; pointer-events: auto; }
+.metia-toast > svg { width: 20px; height: 20px; flex: 0 0 20px; fill: var(--tjk-accent); }
+.metia-toast[data-tone="success"] > svg { fill: var(--tjk-success); }
+.metia-toast[data-tone="warning"] > svg { fill: var(--tjk-warning); }
+.metia-toast[data-tone="error"] > svg { fill: var(--tjk-error); }
+.metia-toast-text { display: flex; flex: 1 1 auto; flex-direction: column; gap: 2px; min-width: 0; font-size: .8125rem; line-height: 1.4; color: var(--tjk-muted); }
+.metia-toast-text strong { font-size: .875rem; font-weight: 600; color: var(--tjk-text); }
+.metia-toast-close { display: grid; place-items: center; flex: 0 0 20px; width: 20px; height: 20px; padding: 0; color: var(--tjk-muted); background: none; border: 0; border-radius: var(--tjk-radius-sm); cursor: pointer; }
+.metia-toast-close:hover { color: var(--tjk-text); background: var(--tjk-pill); }
+.metia-toast-close svg { width: 16px; height: 16px; fill: currentColor; }
+.metia-toast-progress { position: absolute; left: 0; bottom: 0; width: 100%; height: 3px; background: var(--tjk-accent); transform-origin: left; animation: metia-toast-progress linear forwards; }
+.metia-toast:hover .metia-toast-progress { animation-play-state: paused; }
+.metia-toast[data-tone="success"] .metia-toast-progress { background: var(--tjk-success); }
+.metia-toast[data-tone="warning"] .metia-toast-progress { background: var(--tjk-warning); }
+.metia-toast[data-tone="error"] .metia-toast-progress { background: var(--tjk-error); }
+@keyframes metia-toast-progress { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+
+/* Save bar: shown only while there are unsaved changes. One save model per page. */
+.metia-save-bar { position: sticky; bottom: calc(16px + var(--tjk-frame-hidden-bottom, 0px)); z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 14px 16px; background: var(--tjk-surface); border: 1px solid var(--tjk-edge); border-radius: var(--tjk-radius-lg); box-shadow: 0 8px 28px #0004; }
+.metia-save-bar > .metia-status, .metia-save-bar > p { flex: 1 1 200px; color: var(--tjk-muted); font-size: .875rem; }
+
+/* Narrow screens and motion ----------------------------------------------------------------- */
+@media (max-width: 35rem) {
+    body { padding: 16px; }
+    .metia-panel { padding: 16px; }
+    .metia-input-row { flex-wrap: wrap; }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .metia-button, .metia-tabs a { transition: background-color .12s, color .12s; }
+    .metia-switch::before { transition: transform .15s; }
+    .metia-toast { animation: metia-toast-in .25s cubic-bezier(.21, 1.02, .73, 1); }
+    .metia-toast.is-leaving { opacity: 0; transform: translateY(8px) scale(.98); transition: opacity .2s, transform .2s; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .metia-toast-progress { animation: none; }
+}
+@keyframes metia-toast-in { from { opacity: 0; transform: translateY(16px) scale(.98); } to { opacity: 1; transform: none; } }

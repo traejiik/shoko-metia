@@ -1,0 +1,55 @@
+/*
+ * Shared design tokens for the tjk Shoko Server plugins (Metia and any added later).
+ *
+ * Each plugin lives in its own repository and is built on its own, so none can import this file.
+ * The source copy lives in tjk-plugins/design/page-kit/shoko/plugin-files/tokens.css (kept local). Copy it verbatim
+ * into each plugin's page stylesheet. Change the source first, then copy it to every plugin.
+ *
+ * The token names match the Jellyfin kit's (--tjk-*), so the two kits' rules read the same. What each token reads is
+ * different: here it is the Shoko Web UI theme, whose variables embed.js copies onto the page. Every fallback is
+ * Shoko Gray, the Web UI's default theme (Shoko-WebUI src/css/theme-shoko-gray.css), so a page opened on its own,
+ * or under a theme that leaves a variable out, still looks like Shoko.
+ *
+ * Unlike the Jellyfin kit, fills are shared too: Shoko themes define their own panel colours, so a plugin uses them
+ * instead of mixing its own.
+ *
+ * The selector lists every plugin root. A new plugin adds its root class to the source, then the file is copied to
+ * every plugin again. .tjk is the root used by the kit's preview pages.
+ */
+:where(.metia, .tjk) {
+    --tjk-text: var(--panel-text, #cfd8e3);
+    /* Shoko has no muted colour. Its own pages, and Metia's, show secondary text at 75% opacity. */
+    --tjk-muted: color-mix(in srgb, var(--tjk-text) 75%, transparent);
+    --tjk-accent: var(--panel-text-primary, #44a3ff);
+    --tjk-edge: var(--panel-border, #21242b);
+
+    --tjk-surface: var(--panel-background, #2c333e);      /* cards, toasts, the save bar */
+    --tjk-ground: var(--panel-background-alt, #282e38);   /* the page on its own, toggle rows, detail boxes */
+    --tjk-input: var(--panel-input, #1e2027);             /* text fields and selects */
+    --tjk-pill: color-mix(in srgb, var(--tjk-text) 8%, transparent);   /* status chips */
+
+    --tjk-success: var(--panel-text-important, #10c469);
+    --tjk-warning: var(--panel-text-warning, #f9c851);
+    --tjk-error: var(--panel-text-danger, #ff6c6c);
+
+    /* Buttons read the Web UI's own button colours, so they match its buttons exactly. */
+    --tjk-primary: var(--button-primary, #44a3ff);
+    --tjk-primary-hover: var(--button-primary-hover, #64b3ff);
+    --tjk-primary-border: var(--button-primary-border, #21242b);
+    --tjk-primary-text: var(--button-primary-text, #010f1c);
+    --tjk-secondary: var(--button-secondary, #353d4a);
+    --tjk-secondary-hover: var(--button-secondary-hover, #404a59);
+    --tjk-secondary-border: var(--button-secondary-border, #282c34);
+    --tjk-secondary-text: var(--button-secondary-text, #cfd8e3);
+    --tjk-danger: var(--button-danger, #ff6c6c);
+    --tjk-danger-hover: var(--button-danger-hover, #fa7676);
+    --tjk-danger-border: var(--button-danger-border, #21242b);
+    --tjk-danger-text: var(--button-danger-text, #010f1c);
+
+    /* sm: small controls inside other components, such as a toast's close button. md: inputs, buttons, toggle
+       rows, detail boxes. lg: cards, toasts and the save bar. pill: status chips, switches. */
+    --tjk-radius-sm: 5px;
+    --tjk-radius-md: 6px;
+    --tjk-radius-lg: 8px;
+    --tjk-radius-pill: 999px;
+}
