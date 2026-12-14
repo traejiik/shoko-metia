@@ -5,7 +5,7 @@
 
 > [!IMPORTANT]
 > ***Credit:***  
-> *Metia builds on [ShokoDenDen](https://github.com/r33Cy/ShokoDenDen) by Reece, used under the MIT license. See [NOTICE](NOTICE).*
+> *Metia builds on [ShokoDenDen](https://github.com/r33Cy/ShokoDenDen) by Reece ([at this commit](https://github.com/r33Cy/ShokoDenDen/tree/8e1fca3a59b2732d8d2259ec3729fff0c2416ff7)), used under the MIT license.*
 
 ## About
 
@@ -57,4 +57,4 @@ dotnet build src/Metia/Metia.csproj -c Release
 
 ---
 
-[License (MIT)](LICENSE) · [Notice](NOTICE) · [Nunito font license](docs/assets/branding/OFL-Nunito.txt)
+[License (MIT)](LICENSE) · [Nunito font license](docs/assets/branding/OFL-Nunito.txt)
