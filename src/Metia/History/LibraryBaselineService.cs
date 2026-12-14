@@ -141,8 +141,11 @@ public sealed class LibraryBaselineService
 
     // Only valid, saved events reach this point. Tracking stays active when a
     // notification toggle is off, without making those cards eligible later.
-    internal bool Allows(EventArgs args, bool enabled)
+    internal NotificationHistoryStore History => _history;
+
+    internal bool Allows(EventArgs args, bool enabled, out Transition? transition)
     {
+        transition = null;
         if (args is VideoFileHashedEventArgs { IsNewVideo: true } file && _history.IsAvailable)
             RecordNewVideo(file.Video);
 
@@ -158,7 +161,8 @@ public sealed class LibraryBaselineService
         var state = args is VideoReleaseSavedEventArgs saved
             ? new VideoState(Lifecycle.Matched, Fingerprint(saved.ReleaseInfo), enabled)
             : new VideoState(Lifecycle.Unmatched, Eligible: enabled);
-        return Observe(video, state).Current.Eligible;
+        transition = Observe(video, state);
+        return transition.Current.Eligible;
     }
 
     internal Transition Observe(IVideo video, VideoState next)

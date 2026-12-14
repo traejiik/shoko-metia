@@ -14,6 +14,17 @@ Shoko's `GetAllVideos()` returns a complete collection. Metia sorts it by local 
 - A known unmatched video can transition to matched. The existing ten-minute match filter still applies to delivery until the lifecycle policy phase.
 - If the history database is unavailable, Metia protects against bulk notifications by withholding match and failed-match cards. Check Shoko logs for `Metia history unavailable` and restore access before restarting.
 
+## Single notification delivery
+
+For unbatched events with a stable identity and Discord destination, Metia reserves the event before formatting it. Concurrent copies share that attempt. Pending ownership lives in a connection-local SQLite temporary table in memory so local video IDs can be promoted to hash identities in the same transaction. A restart clears pending work. Metia does not replay interrupted requests.
+
+A successful HTTP response confirms delivery. File cooldowns begin at confirmation. Queue rejection, cancellation, formatting errors and exhausted delivery attempts release ownership. A receipt storage error after Discord accepts a post is logged separately and guarded in memory. An ambiguous timeout or process crash can still produce a duplicate if Discord accepted the original post.
+
+- Network failures and server errors allow two retries after 5 and 30 seconds. Rate limits use Discord's retry delay capped at 60 seconds. A shared limit allows at most four requests including the original and any attachment-free fallback.
+- Payload rejection can trigger one JSON fallback. Unauthorized, forbidden and missing webhooks stop immediately. The settings test action keeps its own timeout and skips transient retries.
+- The worker can park up to eight delayed requests before applying backpressure. Obsolete generations, already confirmed aliases and changed webhook URLs stop retries.
+- Summary batches still use their earlier grouping and suppression rules. Member-level confirmation is reserved for the batching phase.
+
 ## Consistency
 
 - A single writer serializes transactions. A page either commits in full or rolls back. Keep pages bounded so interactive events can run between them.
@@ -39,3 +50,10 @@ dotnet test tests/Metia.Tests -c Release --filter SyntheticLibrary_PersistsForty
 On Shoko Server 6.0.1, the initial scan recorded three unmatched videos with eligibility disabled. The same epoch and three rows survived a restart with no second scan logged. SQLite integrity checks passed and there were no receipts. Receipt-based delivery tracking is a later phase.
 
 The synthetic baseline test seeded 40,000 videos in 2,395 ms in one local release run. Replaying all 40,000 unchanged states produced zero eligible transitions. This uses synthetic Shoko objects and local SQLite, so it excludes server-side library lookup costs. A separate event subscriber test used a recording HTTP handler to verify silence for existing videos and one post for a new import. No live Discord webhook was used.
+
+
+## Single notification validation on 2026-12-14
+
+A recording HTTP handler replayed four failed matches at 30-minute intervals. With batching off and history enabled, one post succeeded. When the initial event instead exhausted all three server-error attempts, the next event succeeded and the remaining two were suppressed. Tests also covered concurrent duplicates, queue overflow, stale ownership, restart, shutdown, mapping changes, webhook rotation and JSON fallback.
+
+Shoko Server 6.0.1 loaded the plugin and completed startup and baseline initialization. The database passed its integrity check with no persistent pending table. HTTP failure and delivery tests used controlled responses. No live Discord webhook was used.

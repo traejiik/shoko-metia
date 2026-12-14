@@ -17,6 +17,34 @@ public class DiscordWebhookClientTests
     private const string ValidWebhookUrl = "https://discord.com/api/webhooks/123456789012345678/secret-token-value";
 
     [Theory]
+    [InlineData("network,503,204", true, "5,30")]
+    [InlineData("500,502,504,204", false, "5,30")]
+    [InlineData("429,503,429,network,204", false, "60,5,60")]
+    [InlineData("429,429,429,500,204", false, "60,60,60")]
+    [InlineData("403,204", false, "")]
+    public async Task ScriptedFailure_UsesOneBoundedRetryBudget(string script, bool expected, string waits)
+    {
+        var outcomes = new Queue<string>(script.Split(','));
+        var delays = new List<int>();
+        var handler = new StubHttpMessageHandler((_, _) =>
+        {
+            var next = outcomes.Dequeue();
+            if (next == "network")
+                throw new HttpRequestException("private-token");
+            var response = new HttpResponseMessage((HttpStatusCode)int.Parse(next));
+            if (next == "429")
+                response.Headers.TryAddWithoutValidation("Retry-After", "90");
+            return Task.FromResult(response);
+        });
+        var (client, _) = CreateClient(handler, () => new MetiaConfiguration { DiscordWebhookUrl = ValidWebhookUrl },
+            (delay, _) => { delays.Add((int)delay.TotalSeconds); return Task.CompletedTask; });
+        var result = await client.SendNotificationAsync(new NotificationEnvelope(new DiscordWebhookPayload { Embeds = [] }));
+        Assert.Equal(expected, result);
+        Assert.Equal(waits, string.Join(",", delays));
+        Assert.Equal(1 + delays.Count, handler.Requests.Count);
+    }
+
+    [Theory]
     [InlineData("  My Library  ", null, "My Library", MetiaConfiguration.DefaultAvatarUrl)]
     [InlineData("  ", " https://example.org/avatar.png ", "Metia", "https://example.org/avatar.png")]
     public async Task SendNotificationAsync_ResolvesSenderFieldsIndependently(
@@ -299,7 +327,7 @@ public class DiscordWebhookClientTests
     {
         var handler = new StubHttpMessageHandler((_, _) =>
             Task.FromResult(new HttpResponseMessage(statusCode)));
-        var (client, logger) = CreateClient(handler, () => new MetiaConfiguration { DiscordWebhookUrl = ValidWebhookUrl });
+        var (client, logger) = CreateClient(handler, () => new MetiaConfiguration { DiscordWebhookUrl = ValidWebhookUrl }, (_, _) => Task.CompletedTask);
 
         var result = await client.SendNotificationAsync(new NotificationEnvelope(new DiscordWebhookPayload { Embeds = [new DiscordEmbed { Title = "Error" }] }));
 
@@ -312,7 +340,7 @@ public class DiscordWebhookClientTests
     {
         var handler = new StubHttpMessageHandler((_, _) =>
             throw new HttpRequestException("https://discord.com/api/webhooks/123/sentinel-token"));
-        var (client, logger) = CreateClient(handler, () => new MetiaConfiguration { DiscordWebhookUrl = ValidWebhookUrl });
+        var (client, logger) = CreateClient(handler, () => new MetiaConfiguration { DiscordWebhookUrl = ValidWebhookUrl }, (_, _) => Task.CompletedTask);
 
         var result = await client.SendNotificationAsync(new NotificationEnvelope(new DiscordWebhookPayload { Embeds = [new DiscordEmbed { Title = "NetworkError" }] }));
 
@@ -611,8 +639,7 @@ public class DiscordWebhookClientTests
     [Theory]
     [InlineData(HttpStatusCode.BadRequest)]
     [InlineData(HttpStatusCode.RequestEntityTooLarge)]
-    [InlineData(HttpStatusCode.InternalServerError)]
-    public async Task SendNotificationAsync_OnNon429MultipartFailure_FallsBackOnceToPlainJsonWithoutAttachmentMedia(
+    public async Task SendNotificationAsync_OnPayloadRejection_FallsBackOnceToPlainJsonWithoutAttachmentMedia(
         HttpStatusCode failureStatus)
     {
         var tempDir = Directory.CreateTempSubdirectory("metia-test-");
@@ -910,7 +937,7 @@ public class DiscordWebhookClientTests
 
     private static (DiscordWebhookClient Client, CapturingLogger<DiscordWebhookClient> Logger) CreateClient(
         HttpMessageHandler handler,
-        Func<MetiaConfiguration> getConfig)
+        Func<MetiaConfiguration> getConfig, Func<TimeSpan, CancellationToken, Task>? delay = null)
     {
         var configService = DispatchProxy.Create<IConfigurationService, ConfigServiceProxy>();
         ((ConfigServiceProxy)(object)configService).GetConfig = getConfig;
@@ -918,7 +945,7 @@ public class DiscordWebhookClientTests
         var provider = new ConfigurationProvider<MetiaConfiguration>(configService);
         var logger = new CapturingLogger<DiscordWebhookClient>();
         var httpClient = new HttpClient(handler);
-        var client = new DiscordWebhookClient(httpClient, provider, logger);
+        var client = new DiscordWebhookClient(httpClient, provider, logger) { DelayAsync = delay ?? Task.Delay };
         return (client, logger);
     }
 

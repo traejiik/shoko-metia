@@ -230,7 +230,7 @@ public class MetiaConfiguration : IPluginConfiguration, IConfigurationWithMigrat
                 context.Configuration?.InstanceName);
 
             using var cts = new CancellationTokenSource(timeout);
-            var sent = client.SendConfiguredAsync(context.Configuration!, webhookUrl, envelope, cts.Token)
+            var sent = client.SendConfiguredAsync(context.Configuration!, webhookUrl, envelope, cts.Token, retryTransient: false)
                 .GetAwaiter()
                 .GetResult();
 

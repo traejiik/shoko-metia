@@ -35,6 +35,16 @@ internal sealed class NotificationHistoryStore : IDisposable
             if (version > 2)
                 throw new InvalidDataException();
 
+            // Connection-local ownership never survives a restart. Keeping it
+            // here makes promotion and rollback atomic with observation updates.
+            command.CommandText = """
+                PRAGMA temp_store=MEMORY;
+                CREATE TEMP TABLE pending(
+                    owner TEXT PRIMARY KEY, subject TEXT NOT NULL, generation INTEGER NOT NULL,
+                    destination TEXT NOT NULL, thread TEXT NOT NULL, kind TEXT NOT NULL,
+                    UNIQUE(subject,generation,destination,thread,kind));
+                """;
+            command.ExecuteNonQuery();
             using var transaction = _connection.BeginTransaction();
             command.Transaction = transaction;
             if (version == 0)
@@ -154,21 +164,26 @@ internal sealed class NotificationHistoryStore : IDisposable
     private static DateTimeOffset? FromMilliseconds(object? value) =>
         value is long ms ? DateTimeOffset.FromUnixTimeMilliseconds(ms) : null;
 
-    internal DateTimeOffset? LastDelivered(DeliveryKey key) => Run(s => FromMilliseconds(s.Scalar("""
+    internal DateTimeOffset? LastDelivered(DeliveryKey key) => Run(s => LastDelivered(s, key), false);
+
+    internal DateTimeOffset? LastDelivered(Session s, DeliveryKey key) => FromMilliseconds(s.Scalar("""
         SELECT sent FROM receipts WHERE subject=@p0 AND generation=@p1 AND destination=@p2 AND thread=@p3 AND kind=@p4
             AND (expires IS NULL OR expires>@p5)
         """, key.Subject, key.Generation, key.Destination.ToString(), key.Thread.ToString(), key.Kind,
-            _clock.GetUtcNow().ToUnixTimeMilliseconds())), false);
+            _clock.GetUtcNow().ToUnixTimeMilliseconds()));
 
     internal bool WasDelivered(DeliveryKey key) => LastDelivered(key).HasValue;
 
     internal void Confirm(DeliveryKey key, DateTimeOffset sentAt, DateTimeOffset? expires = null) =>
-        Run(s => s.Execute("""
+        Run(s => Confirm(s, key, sentAt, expires));
+
+    internal static int Confirm(Session s, DeliveryKey key, DateTimeOffset sentAt, DateTimeOffset? expires) =>
+        s.Execute("""
             INSERT INTO receipts(subject,generation,destination,thread,kind,sent,expires)
             SELECT subject,generation,@p2,@p3,@p4,@p5,@p6 FROM observations WHERE subject=@p0 AND generation=@p1
             ON CONFLICT DO UPDATE SET sent=excluded.sent, expires=excluded.expires WHERE excluded.sent > receipts.sent
             """, key.Subject, key.Generation, key.Destination.ToString(), key.Thread.ToString(), key.Kind,
-            sentAt.ToUnixTimeMilliseconds(), expires?.ToUnixTimeMilliseconds()));
+            sentAt.ToUnixTimeMilliseconds(), expires?.ToUnixTimeMilliseconds());
 
     internal void Prune(DateTimeOffset now) =>
         Run(s => s.Execute("DELETE FROM receipts WHERE expires<=@p0", now.ToUnixTimeMilliseconds()));

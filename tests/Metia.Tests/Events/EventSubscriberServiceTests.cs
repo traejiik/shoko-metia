@@ -27,7 +27,7 @@ using Metia.Templates;
 
 namespace Metia.Tests.Services;
 
-public class EventSubscriberServiceTests : IDisposable
+public partial class EventSubscriberServiceTests : IDisposable
 {
     private const string ValidWebhookUrl = "https://discord.com/api/webhooks/123456789012345678/secret-token-value";
     private readonly List<string> _tempDirs = [];
@@ -150,7 +150,7 @@ public class EventSubscriberServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task RepeatedFailure_TracksOutcome()
+    public async Task RepeatedFailure_WithoutHistory_TracksOutcome()
     {
         var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 13, 20, 17, 0, TimeSpan.Zero));
         var (_, events, _, http, logger, _, service) = CreateHarness(() => AllEventsEnabledConfig(), timeProvider: clock);
@@ -1972,7 +1972,8 @@ public class EventSubscriberServiceTests : IDisposable
             Func<MetiaConfiguration> getConfig,
             IImageManager? imageManager = null,
             TimeProvider? timeProvider = null,
-            LibraryBaselineService? baseline = null)
+            LibraryBaselineService? baseline = null,
+            Func<TimeSpan, CancellationToken, Task>? delay = null)
     {
         var (videoProxy, videoService) = CreateEventProxy<IVideoService>();
         var (releaseProxy, releaseService) = CreateEventProxy<IVideoReleaseService>();
@@ -1993,7 +1994,7 @@ public class EventSubscriberServiceTests : IDisposable
         var webhookClient = new DiscordWebhookClient(
             new HttpClient(httpHandler),
             configProvider,
-            new CapturingLogger<DiscordWebhookClient>());
+            new CapturingLogger<DiscordWebhookClient>()) { DelayAsync = delay ?? Task.Delay };
 
         var logger = new CapturingLogger<EventSubscriberService>();
         var service = new EventSubscriberService(
@@ -2134,6 +2135,8 @@ public class EventSubscriberServiceTests : IDisposable
         private ManualResetEventSlim? _pauseGate;
         private int _blockedOnce;
         private Exception? _firstRequestException;
+        public ConcurrentQueue<HttpStatusCode> Responses { get; } = new();
+        public int Attempts;
 
         public IReadOnlyList<RecordedDelivery> Deliveries => _deliveries.ToArray();
 
@@ -2159,6 +2162,9 @@ public class EventSubscriberServiceTests : IDisposable
             HttpRequestMessage request,
             CancellationToken cancellationToken)
         {
+            Interlocked.Increment(ref Attempts);
+            if (Responses.TryDequeue(out var status))
+                return new HttpResponseMessage(status);
             var exceptionToThrow = Interlocked.Exchange(ref _firstRequestException, null);
             if (exceptionToThrow is not null)
                 throw exceptionToThrow;

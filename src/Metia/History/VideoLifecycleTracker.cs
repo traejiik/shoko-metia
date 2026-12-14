@@ -106,6 +106,15 @@ internal sealed class VideoLifecycleTracker(NotificationHistoryStore history)
         // different content must never transfer the old content's receipts.
         if (known is null)
         {
+            // A local ID may gain a hash while a post is queued or retrying.
+            // Transfer its owner only if the hash has no conflicting transition.
+            session.Execute("""
+                UPDATE OR IGNORE pending SET subject=@p1 WHERE subject=@p0 AND
+                    (NOT EXISTS(SELECT 1 FROM observations WHERE subject=@p1)
+                    OR EXISTS(SELECT 1 FROM observations a JOIN observations b
+                        ON a.state=b.state AND a.fingerprint IS b.fingerprint AND a.generation=b.generation
+                        WHERE a.subject=@p0 AND b.subject=@p1))
+                """, local, video);
             session.Execute("UPDATE OR IGNORE observations SET subject=@p1 WHERE subject=@p0", local, video);
             // If both identities already existed, transfer only confirmations
             // for the same transition. Never overwrite a more recent success.

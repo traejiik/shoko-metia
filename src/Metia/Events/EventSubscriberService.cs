@@ -18,7 +18,7 @@ using Metia.History;
 namespace Metia.Services;
 
 /// <summary>
-/// Subscribes to Shoko Server lifecycle and matching events and drains queued notifications sequentially.
+/// Subscribes to Shoko Server lifecycle and matching events and drains queued notifications in order while delayed retries wait separately.
 /// </summary>
 public sealed class EventSubscriberService : BackgroundService
 {
@@ -33,9 +33,11 @@ public sealed class EventSubscriberService : BackgroundService
     private readonly ConfigurationProvider<MetiaConfiguration> _configurationProvider;
     private readonly NotificationTemplateProvider _templateProvider;
     private readonly TokenMapBuilder _tokenMapBuilder;
-    private readonly DiscordWebhookClient _discordWebhookClient;
+    private readonly NotificationDispatcher _dispatcher;
+    private readonly NotificationDeduplicator? _owners;
+    private readonly VideoLifecycleTracker? _tracker;
     private readonly ILogger<EventSubscriberService> _logger;
-    private readonly Channel<NotificationEnvelope> _channel;
+    private readonly Channel<DeliveryWork> _channel;
     private readonly NotificationBatcher<EpisodeBatchItem> _episodeBatcher;
     private readonly NotificationBatcher<FileEventBatchItem> _fileBatcher;
     private readonly RecentEventDeduplicator _recentMatchedVideos;
@@ -87,11 +89,16 @@ public sealed class EventSubscriberService : BackgroundService
         _configurationProvider = configurationProvider;
         _templateProvider = templateProvider;
         _tokenMapBuilder = tokenMapBuilder;
-        _discordWebhookClient = discordWebhookClient;
         _logger = logger;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _baseline = baseline;
-        _channel = Channel.CreateBounded<NotificationEnvelope>(
+        if (baseline is not null)
+        {
+            _owners = new NotificationDeduplicator(baseline.History, _timeProvider, logger);
+            _tracker = new VideoLifecycleTracker(baseline.History);
+        }
+        _dispatcher = new NotificationDispatcher(discordWebhookClient, configurationProvider, _owners, logger);
+        _channel = Channel.CreateBounded<DeliveryWork>(
             new BoundedChannelOptions(ChannelCapacity)
             {
                 FullMode = BoundedChannelFullMode.Wait,
@@ -169,36 +176,41 @@ public sealed class EventSubscriberService : BackgroundService
     /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        // Preserve FIFO for first attempts. Park delayed retries separately,
+        // bounding the number of retained attachment sets during an outage.
+        var delayed = new List<Task>();
         try
         {
-            await foreach (var envelope in _channel.Reader.ReadAllAsync(stoppingToken).ConfigureAwait(false))
+            await foreach (var work in _channel.Reader.ReadAllAsync(stoppingToken).ConfigureAwait(false))
             {
-                try
-                {
-                    if (await _discordWebhookClient.SendNotificationAsync(envelope, stoppingToken).ConfigureAwait(false))
-                        _logger.LogInformation("Metia delivered {Kind} operation={Operation} subject={Subject}",
-                            envelope.Trace.Kind, envelope.Trace.Operation, envelope.Trace.Subject);
-                    else
-                        _logger.LogError("Metia delivery failed {Kind} operation={Operation}", envelope.Trace.Kind, envelope.Trace.Operation);
-                }
-                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-                {
-                    throw;
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogError("Metia delivery failed operation={Operation} error={Error}", envelope.Trace.Operation, ex.GetType().Name);
-                }
+                var delivery = _dispatcher.DispatchAsync(work, stoppingToken);
+                await Task.WhenAny(delivery, work.Waiting.Task).ConfigureAwait(false);
+                if (delivery.IsCompleted)
+                    await delivery.ConfigureAwait(false);
+                else
+                    delayed.Add(delivery);
 
+                if (delayed.Count >= 8)
+                    await Task.WhenAny(delayed).ConfigureAwait(false);
+                for (var i = delayed.Count - 1; i >= 0; i--)
+                {
+                    if (!delayed[i].IsCompleted)
+                        continue;
+                    await delayed[i].ConfigureAwait(false);
+                    delayed.RemoveAt(i);
+                }
                 if (_channel.Reader.Count == 0)
                     ReportDroppedNotifications();
             }
         }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
+        finally
         {
+            while (_channel.Reader.TryRead(out var pending))
+                _dispatcher.Release(pending.Owner);
+            await Task.WhenAll(delayed).ConfigureAwait(false);
+            ReportDroppedNotifications();
         }
-
-        ReportDroppedNotifications();
     }
 
     // Automatic matches are announced from SearchCompleted, which Shoko raises after its duplicate auto-delete step.
@@ -217,13 +229,14 @@ public sealed class EventSubscriberService : BackgroundService
         bool deduplicateByVideo = false)
     {
         var operation = Guid.NewGuid();
+        Reservation? owner = null;
         try
         {
             var trace = Receive(eventName, e, operation, out var identity);
             if (!TryLoadEnabledConfig(
-                    trace, e,
+                    trace, identity, e,
                     c => c.ReleaseSaved,
-                    out var config,
+                    out var config, out var transition,
                     shouldHandle))
             {
                 return;
@@ -235,7 +248,14 @@ public sealed class EventSubscriberService : BackgroundService
                 return;
             }
 
-            if (deduplicateByVideo
+            var series = e.Video?.Series?.FirstOrDefault();
+            var batch = config.Batching is { Enabled: true } && series is { LocalID: > 0 } && series.Type != AnimeType.Movie;
+            if (!batch && _owners is not null)
+            {
+                if (!Reserve(config, identity, trace, transition, out owner))
+                    return;
+            }
+            else if (deduplicateByVideo
                 && identity is not null
                 && !_recentMatchedVideos.TryMarkSeen(identity))
             {
@@ -251,10 +271,7 @@ public sealed class EventSubscriberService : BackgroundService
                 config.InstanceName,
                 _imageManager) with { Trace = trace };
 
-            var series = e.Video?.Series?.FirstOrDefault();
-            if (config.Batching is { Enabled: true } batchSettings
-                && series is { LocalID: > 0 }
-                && series.Type != AnimeType.Movie)
+            if (batch && series is not null && config.Batching is { } batchSettings)
             {
                 var episodes = e.Video?.Episodes?
                     .Where(ep => ep is not null)
@@ -282,10 +299,11 @@ public sealed class EventSubscriberService : BackgroundService
                 return;
             }
 
-            Queue(singleEnvelope);
+            Queue(singleEnvelope, owner);
         }
         catch (Exception ex)
         {
+            _dispatcher.Release(owner);
             _logger.LogError("Metia handling {EventName} failed operation={Operation} error={Error}", eventName, operation, ex.GetType().Name);
         }
     }
@@ -418,13 +436,20 @@ public sealed class EventSubscriberService : BackgroundService
         RecentEventDeduplicator? deduplicator = null) where TArgs : EventArgs
     {
         var operation = Guid.NewGuid();
+        Reservation? owner = null;
         try
         {
             var trace = Receive(eventName, e, operation, out var identity);
-            if (!TryLoadEnabledConfig(trace, e, isEnabled, out var config, shouldHandle))
+            if (!TryLoadEnabledConfig(trace, identity, e, isEnabled, out var config, out var transition, shouldHandle))
                 return;
 
-            if (deduplicator is not null
+            var batch = describeForBatch is not null && config.Batching is { Enabled: true };
+            if (!batch && _owners is not null)
+            {
+                if (!Reserve(config, identity, trace, transition, out owner))
+                    return;
+            }
+            else if (deduplicator is not null
                 && identity is not null
                 && !deduplicator.TryMarkSeen(identity))
             {
@@ -441,10 +466,11 @@ public sealed class EventSubscriberService : BackgroundService
                 return;
             }
 
-            Queue(envelope);
+            Queue(envelope, owner);
         }
         catch (Exception ex)
         {
+            _dispatcher.Release(owner);
             _logger.LogError("Metia handling {EventName} failed operation={Operation} error={Error}", eventName, operation, ex.GetType().Name);
         }
     }
@@ -472,22 +498,50 @@ public sealed class EventSubscriberService : BackgroundService
     private void Filter(NotificationTrace trace, string reason) =>
         _logger.LogDebug("Metia filtered {Kind} operation={Operation} reason={Reason}", trace.Kind, trace.Operation, reason);
 
-    private void Queue(NotificationEnvelope envelope)
+    private bool Reserve(MetiaConfiguration config, NotificationIdentity? identity, NotificationTrace trace,
+        Transition? transition, out Reservation? owner)
+    {
+        owner = null;
+        if (identity is null)
+            return true;
+
+        if (transition is null)
+            throw new InvalidOperationException("Missing event transition.");
+
+        var canonical = identity with { Subject = transition.Subject };
+        var key = canonical.ForDelivery(config.DiscordWebhookUrl!, trace.Kind, transition.Generation);
+        if (key is null)
+            return true;
+
+        owner = _owners!.TryReserve(key, key.Subject.StartsWith("file:", StringComparison.Ordinal) ? RecentImportWindow : null);
+        if (owner is not null)
+            return true;
+        Filter(trace, "duplicate or obsolete");
+        return false;
+    }
+
+    private void Queue(NotificationEnvelope envelope) => Queue(envelope, null);
+
+    private void Queue(NotificationEnvelope envelope, Reservation? owner)
     {
         // TryWrite never waits. Wait mode makes a full queue return false instead of reporting a dropped write as accepted.
-        if (_channel.Writer.TryWrite(envelope))
+        if (_channel.Writer.TryWrite(new DeliveryWork(envelope, owner)))
             _logger.LogDebug("Metia queued {Kind} operation={Operation}", envelope.Trace.Kind, envelope.Trace.Operation);
         else
+        {
+            _dispatcher.Release(owner);
             OnNotificationDropped(envelope);
+        }
     }
 
     private bool TryLoadEnabledConfig<TArgs>(
-        NotificationTrace trace,
+        NotificationTrace trace, NotificationIdentity? identity,
         TArgs? e,
         Func<MetiaConfiguration.EnabledEventsConfiguration, bool> isEnabled,
-        out MetiaConfiguration config,
+        out MetiaConfiguration config, out Transition? transition,
         Func<TArgs, bool>? shouldHandle = null) where TArgs : EventArgs
     {
+        transition = null;
         ArgumentNullException.ThrowIfNull(e);
 
         if (shouldHandle is not null && !shouldHandle(e))
@@ -508,10 +562,26 @@ public sealed class EventSubscriberService : BackgroundService
 
         config = _configurationProvider.Load();
         var enabled = config.EnabledEvents is { } events && isEnabled(events);
-        if (_baseline is not null && !_baseline.Allows(e, enabled && !string.IsNullOrWhiteSpace(config.DiscordWebhookUrl)))
+        if (_baseline is not null && !_baseline.Allows(e, enabled && !string.IsNullOrWhiteSpace(config.DiscordWebhookUrl), out transition))
         {
             Filter(trace, "existing library");
             return false;
+        }
+
+        if (transition is null && identity is not null && _tracker is not null)
+        {
+            var stage = trace.Kind switch
+            {
+                nameof(IVideoService.VideoFileDetected) => Lifecycle.Detected,
+                nameof(IVideoService.VideoFileHashed) => Lifecycle.Hashed,
+                nameof(IVideoService.VideoFileRelocated) => Lifecycle.Relocated,
+                nameof(IVideoService.VideoFileDeleted) => Lifecycle.Removed,
+                nameof(IVideoReleaseService.ReleaseDeleted) => Lifecycle.ReleaseDeleted,
+                nameof(IMetadataService.SeriesAdded) => Lifecycle.SeriesAdded,
+                nameof(IMetadataService.SeriesRemoved) => Lifecycle.SeriesRemoved,
+                _ => throw new InvalidOperationException("Unknown notification event."),
+            };
+            transition = _tracker.Observe(identity, new VideoState(stage, Eligible: enabled && !string.IsNullOrWhiteSpace(config.DiscordWebhookUrl)));
         }
 
         if (string.IsNullOrWhiteSpace(config.DiscordWebhookUrl))
@@ -521,7 +591,12 @@ public sealed class EventSubscriberService : BackgroundService
         }
 
         if (enabled)
-            return true;
+        {
+            if (transition?.Current.Eligible != false)
+                return true;
+            Filter(trace, "previously disabled transition");
+            return false;
+        }
 
         Filter(trace, "event disabled");
         return false;
