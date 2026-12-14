@@ -14,6 +14,24 @@
   "icon_url": "https://raw.githubusercontent.com/traejiik/shoko-metia/development/docs/assets/branding/metia-icon.svg",
   "releases": [
     {
+      "version": "1.2.0",
+      "tag": "v1.2.0",
+      "released_at": "2026-12-14T03:25:18.1587007Z",
+      "channel": "Stable",
+      "release_notes": "<!-- Release notes generated using configuration in .github/release.yml at v1.2.0 -->\n\n## What's Changed\n### Features\n* feat: build the settings page on the Shoko page kit by @traejiik in https://github.com/traejiik/shoko-metia/pull/8\n### Other changes\n* feat: make notification delivery reliable across restarts and batches by @traejiik in https://github.com/traejiik/shoko-metia/pull/9\n\n\n**Full Changelog**: https://github.com/traejiik/shoko-metia/compare/v1.1.0...v1.2.0",
+      "dependencies": [],
+      "archives": [
+        {
+          "runtime": "any",
+          "abstraction": "6.0.1",
+          "url": "https://github.com/traejiik/shoko-metia/releases/download/v1.2.0/Metia-v1.2.0-any.zip",
+          "checksum": "sha256:6eb7b4e5749e3ac59b833506d0d46f3cf8e736cc0949fa30251a5834355c16e0",
+          "packed_size": 244589,
+          "unpacked_size": 597512
+        }
+      ]
+    },
+    {
       "version": "1.1.0",
       "tag": "v1.1.0",
       "released_at": "2026-12-12T00:29:19.5561289Z",
