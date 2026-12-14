@@ -21,6 +21,14 @@ Discord webhook notifications for Shoko Server.
 
 5. Restart Shoko, then open Metia in its dedicated plugin page
 
+## Troubleshooting repeated notifications
+
+Search Shoko’s JSON logs for `Metia.Services.EventSubscriberService` and `Metia.Discord.DiscordWebhookClient`. In Docker output, look for `EventSubscriberService` or `DiscordWebhookClient`.
+
+At **Info**, look for `Metia delivered MappingFailed`. Repeated entries with the same `subject` and different `operation` IDs indicate separate notifications for the same video. An `unknown` subject cannot identify a video.
+
+At **Debug**, follow an operation ID through receipt, filtering, queueing and HTTP responses. Multiple attempts under one operation indicate a retry or attachment fallback. For a summary, follow the `batch` ID from the individual event to its delivery. A delivery entry means Discord accepted the request.
+
 ## Artwork
 
 The Nunito font used to create the wordmark has its own [SIL Open Font License notice](docs/assets/branding/OFL-Nunito.txt).

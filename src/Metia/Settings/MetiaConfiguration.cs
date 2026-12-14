@@ -200,7 +200,7 @@ public class MetiaConfiguration : IPluginConfiguration, IConfigurationWithMigrat
         }
         catch (Exception ex)
         {
-            context.Logger.LogError(ex, "Unexpected error while resetting notification templates.");
+            context.Logger.LogError("Failed to reset notification templates error={Error}", ex.GetType().Name);
             return new("An unexpected error occurred while resetting notification templates.", DisplayColorTheme.Danger);
         }
     }
@@ -244,7 +244,7 @@ public class MetiaConfiguration : IPluginConfiguration, IConfigurationWithMigrat
         }
         catch (Exception ex)
         {
-            context.Logger.LogError(ex, "Unexpected error while sending Discord test notification.");
+            context.Logger.LogError("Failed to send Discord test notification error={Error}", ex.GetType().Name);
             return new("An unexpected error occurred while sending the test notification.", DisplayColorTheme.Danger);
         }
     }

@@ -41,6 +41,38 @@ public class EventSubscriberServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task RepeatedFailure_TracksOutcome()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 13, 20, 17, 0, TimeSpan.Zero));
+        var (_, events, _, http, logger, _, service) = CreateHarness(() => AllEventsEnabledConfig(), timeProvider: clock);
+        using var lifetime = service;
+        await service.StartAsync(default);
+        var video = StubWith<IVideo>(new Dictionary<string, object?>
+        {
+            [nameof(IVideo.LocalID)] = 18452,
+            [nameof(IVideo.ImportedAt)] = clock.GetUtcNow().UtcDateTime,
+        });
+        for (int i = 0; i < 4; i++)
+        {
+            events.Raise(nameof(IVideoReleaseService.SearchCompleted), CreateSearchCompletedArgs(video, false, false, true));
+            await http.WaitForRequestCountAsync(i + 1);
+            clock.Advance(TimeSpan.FromMinutes(30));
+        }
+        await service.StopAsync(default);
+        Assert.Equal(4, http.DeliveredLabels.Count);
+        var received = logger.Entries.Where(x => x.Message.StartsWith("Metia received MappingFailed")).ToArray();
+        Assert.Equal(4, received.Length);
+        Assert.Single(received.Select(x => x.Message.Split("subject=")[1]).Distinct());
+        foreach (var entry in received)
+        {
+            var operation = entry.Message.Split("operation=")[1].Split(' ')[0];
+            Assert.Single(logger.Entries, x => x.Message.StartsWith("Metia queued") && x.Message.Contains(operation));
+            Assert.Single(logger.Entries, x => x.Level == LogLevel.Information &&
+                x.Message.StartsWith("Metia delivered MappingFailed") && x.Message.Contains(operation));
+        }
+    }
+
+    [Fact]
     public async Task MonitoredEvents_WhenAllEnabled_AreFormattedAndDeliveredSequentially()
     {
         var (videoProxy, releaseProxy, metadataProxy, httpHandler, _, _, service) =
@@ -391,6 +423,8 @@ public class EventSubscriberServiceTests : IDisposable
             for (var i = 0; i < 260; i++)
                 releaseProxy.Raise(nameof(IVideoReleaseService.ReleaseSaved), args);
 
+            Assert.Equal(257, logger.Entries.Count(e => e.Message.StartsWith("Metia queued")));
+            Assert.Equal(4, logger.Entries.Count(e => e.Message.Contains("queue full or closed")));
             Assert.Single(logger.Entries, e =>
                 e.Level == LogLevel.Warning &&
                 e.Message.Contains("Notification queue is full", StringComparison.Ordinal));
@@ -543,7 +577,7 @@ public class EventSubscriberServiceTests : IDisposable
                 releaseProxy.Raise(nameof(IVideoReleaseService.ReleaseSaved), null));
 
             Assert.Null(exception);
-            Assert.Contains(logger.Entries, e => e.Level == LogLevel.Error && e.Exception is not null);
+            Assert.Contains(logger.Entries, e => e.Level == LogLevel.Error && e.Message.Contains(nameof(ArgumentNullException)));
         }
         finally
         {
@@ -595,7 +629,7 @@ public class EventSubscriberServiceTests : IDisposable
     {
         var (_, releaseProxy, _, httpHandler, logger, _, service) =
             CreateHarness(() => AllEventsEnabledConfig());
-        httpHandler.ThrowOnFirstRequest(new InvalidOperationException("Simulated transport failure"));
+        httpHandler.ThrowOnFirstRequest(new InvalidOperationException("/private/sentinel-file"));
         await service.StartAsync(CancellationToken.None);
 
         try
@@ -614,7 +648,8 @@ public class EventSubscriberServiceTests : IDisposable
             Assert.Equal(["Episode Matched"], httpHandler.DeliveredLabels);
             Assert.Contains(logger.Entries, e =>
                 e.Level == LogLevel.Error &&
-                e.Exception is InvalidOperationException);
+                e.Message.Contains(nameof(InvalidOperationException)));
+            Assert.DoesNotContain(logger.Entries, e => $"{e.Message} {e.Exception}".Contains("sentinel-file"));
         }
         finally
         {
@@ -1325,7 +1360,7 @@ public class EventSubscriberServiceTests : IDisposable
         var fakeTime = new FakeTimeProvider();
         var config = AllEventsEnabledConfig();
         config.Batching = FileBatching(minimumBatchSize: 2);
-        var (videoProxy, _, _, httpHandler, _, _, service) = CreateHarness(() => config, timeProvider: fakeTime);
+        var (videoProxy, _, _, httpHandler, logger, _, service) = CreateHarness(() => config, timeProvider: fakeTime);
         await service.StartAsync(CancellationToken.None);
 
         try
@@ -1356,6 +1391,9 @@ public class EventSubscriberServiceTests : IDisposable
             fakeTime.Advance(TimeSpan.FromSeconds(15));
             await httpHandler.WaitForRequestCountAsync(1);
 
+            Assert.Equal(3, logger.Entries.Count(x => x.Message.Contains("reason=duplicate")));
+            Assert.Equal(2, logger.Entries.Count(x => x.Message.StartsWith("Metia batched operation=")));
+            Assert.DoesNotContain(logger.Entries, x => x.Message.Contains("Ep01.mkv"));
             var firstDelivery = Assert.Single(httpHandler.Deliveries);
             Assert.Equal("Video Files Detected (2)", firstDelivery.Title);
             Assert.Equal("Ep01.mkv\nEp02.mkv", firstDelivery.FilesFieldValue);

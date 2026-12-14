@@ -311,13 +311,14 @@ public class DiscordWebhookClientTests
     public async Task SendPayloadAsync_OnNetworkException_LogsAndReturnsFalseWithoutThrowing()
     {
         var handler = new StubHttpMessageHandler((_, _) =>
-            throw new HttpRequestException("Simulated network failure"));
+            throw new HttpRequestException("https://discord.com/api/webhooks/123/sentinel-token"));
         var (client, logger) = CreateClient(handler, () => new MetiaConfiguration { DiscordWebhookUrl = ValidWebhookUrl });
 
         var result = await client.SendNotificationAsync(new NotificationEnvelope(new DiscordWebhookPayload { Embeds = [new DiscordEmbed { Title = "NetworkError" }] }));
 
         Assert.False(result);
-        Assert.Contains(logger.Entries, e => e.Level == LogLevel.Error && e.Exception is HttpRequestException);
+        Assert.Contains(logger.Entries, e => e.Level == LogLevel.Error && e.Message.Contains(nameof(HttpRequestException)));
+        Assert.DoesNotContain(logger.Entries, e => $"{e.Message} {e.Exception}".Contains("sentinel-token"));
     }
 
     [Fact]

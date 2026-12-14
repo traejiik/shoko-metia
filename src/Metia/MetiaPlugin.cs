@@ -62,6 +62,8 @@ public class MetiaPlugin : IPlugin, IPluginServiceRegistration, IPluginApplicati
     public static void RegisterServices(IServiceCollection serviceCollection, IApplicationPaths applicationPaths)
     {
         serviceCollection.AddHttpClient<DiscordWebhookClient>()
+            // Discord credentials are embedded in the request path.
+            .RemoveAllLoggers()
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
             {
                 AllowAutoRedirect = false,

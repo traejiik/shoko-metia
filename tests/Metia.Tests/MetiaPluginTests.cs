@@ -15,6 +15,22 @@ namespace Metia.Tests;
 public class MetiaPluginTests
 {
     [Fact]
+    public void WebhookPipeline_OmitsFrameworkRequestLoggers()
+    {
+        var services = new ServiceCollection();
+        MetiaPlugin.RegisterServices(services, null!);
+        using var provider = services.BuildServiceProvider();
+        var factory = provider.GetRequiredService<IHttpMessageHandlerFactory>();
+        var handler = factory.CreateHandler(nameof(DiscordWebhookClient));
+        while (handler is DelegatingHandler layer)
+        {
+            Assert.DoesNotContain("Logging", layer.GetType().Name);
+            handler = layer.InnerHandler!;
+        }
+        Assert.IsType<SocketsHttpHandler>(handler);
+    }
+
+    [Fact]
     public void ActivatorCreateInstance_CreatesPluginWithValidIdentity()
     {
         var instance = Activator.CreateInstance(typeof(MetiaPlugin));

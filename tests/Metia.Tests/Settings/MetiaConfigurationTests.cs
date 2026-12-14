@@ -486,7 +486,7 @@ public class MetiaConfigurationTests : IDisposable
 
         var message = Assert.Single(result.Messages);
         Assert.Equal(DisplayColorTheme.Danger, message.Theme);
-        Assert.Contains(logger.Entries, e => e.Level == LogLevel.Error && e.Exception is InvalidOperationException);
+        Assert.Contains(logger.Entries, e => e.Level == LogLevel.Error && e.Exception is null && e.Message.Contains(nameof(InvalidOperationException)));
     }
 
     [Fact]
@@ -558,7 +558,7 @@ public class MetiaConfigurationTests : IDisposable
 
         var message = Assert.Single(result.Messages);
         Assert.Equal(DisplayColorTheme.Danger, message.Theme);
-        Assert.Contains(logger.Entries, e => e.Level == LogLevel.Error && e.Exception is InvalidOperationException);
+        Assert.Contains(logger.Entries, e => e.Level == LogLevel.Error && e.Exception is null && e.Message.Contains(nameof(InvalidOperationException)));
     }
 
     [Fact]

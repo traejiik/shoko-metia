@@ -76,6 +76,8 @@ public sealed class NotificationBatcher<TItem> : IDisposable
             }
 
             batch.Items.Add(item);
+            _logger?.LogDebug("Metia buffering {Kind} operation={Operation} count={Count}",
+                item.SingleEnvelope.Trace.Kind, item.SingleEnvelope.Trace.Operation, batch.Items.Count);
             batch.MinimumBatchSize = minimumBatchSize;
 
             if (batch.Items.Count >= MaxBatchSize)
@@ -205,12 +207,15 @@ public sealed class NotificationBatcher<TItem> : IDisposable
                 return;
             }
 
-            var envelope = _formatBatch(batch.Items);
+            var kind = batch.Items[0].SingleEnvelope.Trace.Kind;
+            var envelope = _formatBatch(batch.Items) with { Trace = NotificationTrace.Create(kind + "Batch", batch.Key) };
+            foreach (var item in batch.Items)
+                _logger?.LogDebug("Metia batched operation={Operation} into batch={Batch}", item.SingleEnvelope.Trace.Operation, envelope.Trace.Operation);
             _emit(envelope);
         }
         catch (Exception ex)
         {
-            _logger?.LogError(ex, "Unhandled error while flushing notification batch for key {BatchKey}.", batch.Key);
+            _logger?.LogError("Metia batch failed count={Count} error={Error}", batch.Items.Count, ex.GetType().Name);
         }
         finally
         {

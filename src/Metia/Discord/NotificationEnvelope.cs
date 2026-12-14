@@ -20,6 +20,8 @@ public sealed record NotificationEnvelope(
     DiscordWebhookPayload Payload,
     IReadOnlyList<EmbedAttachment>? Attachments = null)
 {
+    internal Services.NotificationTrace Trace { get; init; } = Services.NotificationTrace.Create("Webhook", null);
+
     /// <summary>
     /// Local artwork descriptors to upload alongside <see cref="Payload"/>.
     /// </summary>

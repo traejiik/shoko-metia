@@ -89,18 +89,17 @@ public sealed class EventSubscriberService : BackgroundService
         _channel = Channel.CreateBounded<NotificationEnvelope>(
             new BoundedChannelOptions(ChannelCapacity)
             {
-                FullMode = BoundedChannelFullMode.DropWrite,
+                FullMode = BoundedChannelFullMode.Wait,
                 SingleReader = true,
                 SingleWriter = false,
-            },
-            OnNotificationDropped);
+            });
         _episodeBatcher = new NotificationBatcher<EpisodeBatchItem>(
-            envelope => _channel.Writer.TryWrite(envelope),
+            Queue,
             FormatBatchedEnvelope,
             _timeProvider,
             logger);
         _fileBatcher = new NotificationBatcher<FileEventBatchItem>(
-            envelope => _channel.Writer.TryWrite(envelope),
+            Queue,
             items => DiscordEmbedFormatter.FormatVideoFilesBatched(
                 items[0].EventName,
                 items,
@@ -128,6 +127,7 @@ public sealed class EventSubscriberService : BackgroundService
         _videoReleaseService.ReleaseDeleted += OnReleaseDeleted;
         _metadataService.SeriesRemoved += OnSeriesRemoved;
 
+        _logger.LogInformation("Metia notification service started with nine event subscriptions.");
         return base.StartAsync(cancellationToken);
     }
 
@@ -173,7 +173,11 @@ public sealed class EventSubscriberService : BackgroundService
             {
                 try
                 {
-                    await _discordWebhookClient.SendNotificationAsync(envelope, stoppingToken).ConfigureAwait(false);
+                    if (await _discordWebhookClient.SendNotificationAsync(envelope, stoppingToken).ConfigureAwait(false))
+                        _logger.LogInformation("Metia delivered {Kind} operation={Operation} subject={Subject}",
+                            envelope.Trace.Kind, envelope.Trace.Operation, envelope.Trace.Subject);
+                    else
+                        _logger.LogError("Metia delivery failed {Kind} operation={Operation}", envelope.Trace.Kind, envelope.Trace.Operation);
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
                 {
@@ -181,7 +185,7 @@ public sealed class EventSubscriberService : BackgroundService
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogError(ex, "Unhandled error while delivering Discord webhook notification.");
+                    _logger.LogError("Metia delivery failed operation={Operation} error={Error}", envelope.Trace.Operation, ex.GetType().Name);
                 }
 
                 if (_channel.Reader.Count == 0)
@@ -210,14 +214,22 @@ public sealed class EventSubscriberService : BackgroundService
         Func<VideoReleaseSavedEventArgs, bool>? shouldHandle = null,
         bool deduplicateByVideo = false)
     {
+        var operation = Guid.NewGuid();
         try
         {
+            var trace = Receive(eventName, e, operation);
             if (!TryLoadEnabledConfig(
-                    e,
+                    trace, e,
                     c => c.ReleaseSaved,
                     out var config,
-                    args => (shouldHandle?.Invoke(args) ?? true) && IsRecentImport(args.Video)))
+                    shouldHandle))
             {
+                return;
+            }
+
+            if (!IsRecentImport(e.Video))
+            {
+                Filter(trace, "outside import window");
                 return;
             }
 
@@ -225,6 +237,7 @@ public sealed class EventSubscriberService : BackgroundService
                 && ResolveVideoDedupKey(e.Video) is { } videoDedupKey
                 && !_recentMatchedVideos.TryMarkSeen(videoDedupKey))
             {
+                Filter(trace, "duplicate");
                 return;
             }
 
@@ -234,7 +247,7 @@ public sealed class EventSubscriberService : BackgroundService
                 _templateProvider.GetTemplates(),
                 tokens,
                 config.InstanceName,
-                _imageManager);
+                _imageManager) with { Trace = trace };
 
             var series = e.Video?.Series?.FirstOrDefault();
             if (config.Batching is { Enabled: true } batchSettings
@@ -267,11 +280,11 @@ public sealed class EventSubscriberService : BackgroundService
                 return;
             }
 
-            _channel.Writer.TryWrite(singleEnvelope);
+            Queue(singleEnvelope);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Unhandled error while handling {EventName} event.", eventName);
+            _logger.LogError("Metia handling {EventName} failed operation={Operation} error={Error}", eventName, operation, ex.GetType().Name);
         }
     }
 
@@ -404,19 +417,22 @@ public sealed class EventSubscriberService : BackgroundService
         Func<TArgs, string?>? resolveDedupKey = null,
         RecentEventDeduplicator? deduplicator = null) where TArgs : EventArgs
     {
+        var operation = Guid.NewGuid();
         try
         {
-            if (!TryLoadEnabledConfig(e, isEnabled, out var config, shouldHandle))
+            var trace = Receive(eventName, e, operation);
+            if (!TryLoadEnabledConfig(trace, e, isEnabled, out var config, shouldHandle))
                 return;
 
             if (deduplicator is not null
                 && resolveDedupKey?.Invoke(e!) is { } dedupKey
                 && !deduplicator.TryMarkSeen(dedupKey))
             {
+                Filter(trace, "duplicate");
                 return;
             }
 
-            var envelope = format(e!, config);
+            var envelope = format(e!, config) with { Trace = trace };
             if (describeForBatch is not null && config.Batching is { Enabled: true } batchSettings)
             {
                 var (fileName, fileSizeBytes) = describeForBatch(e!);
@@ -425,18 +441,55 @@ public sealed class EventSubscriberService : BackgroundService
                 return;
             }
 
-            _channel.Writer.TryWrite(envelope);
+            Queue(envelope);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Unhandled error while handling {EventName} event.", eventName);
+            _logger.LogError("Metia handling {EventName} failed operation={Operation} error={Error}", eventName, operation, ex.GetType().Name);
         }
     }
 
     private static (string? FileName, long FileSizeBytes) DescribeFileEvent(VideoFileEventArgs e) =>
         (DiscordEmbedFormatter.ResolveFileName(e.File, e.Video, e.RelativePath), TokenMapBuilder.ResolveFileSize(e.File, e.Video));
 
+    private NotificationTrace Receive(string eventName, EventArgs? args, Guid operation)
+    {
+        var kind = args switch
+        {
+            VideoReleaseSearchCompletedEventArgs => "MappingFailed",
+            VideoReleaseSavedEventArgs => "Matched",
+            _ => eventName,
+        };
+        string? key = args switch
+        {
+            VideoReleaseSearchCompletedEventArgs search => ResolveVideoDedupKey(search.Video),
+            VideoReleaseSavedEventArgs saved => ResolveVideoDedupKey(saved.Video),
+            VideoReleaseDeletedEventArgs deleted => ResolveVideoDedupKey(deleted.Video),
+            VideoFileDetectedEventArgs file => ResolveDetectedFileDedupKey(file),
+            VideoFileEventArgs file => ResolveVideoDedupKey(file.Video),
+            SeriesInfoUpdatedEventArgs { SeriesInfo: IShokoSeries series } => $"series:{series.LocalID}",
+            _ => null,
+        };
+        var trace = NotificationTrace.Create(kind, key, operation);
+        _logger.LogDebug("Metia received {Kind} source={Source} operation={Operation} subject={Subject}",
+            kind, eventName, operation, trace.Subject);
+        return trace;
+    }
+
+    private void Filter(NotificationTrace trace, string reason) =>
+        _logger.LogDebug("Metia filtered {Kind} operation={Operation} reason={Reason}", trace.Kind, trace.Operation, reason);
+
+    private void Queue(NotificationEnvelope envelope)
+    {
+        // TryWrite never waits. Wait mode makes a full queue return false instead of reporting a dropped write as accepted.
+        if (_channel.Writer.TryWrite(envelope))
+            _logger.LogDebug("Metia queued {Kind} operation={Operation}", envelope.Trace.Kind, envelope.Trace.Operation);
+        else
+            OnNotificationDropped(envelope);
+    }
+
     private bool TryLoadEnabledConfig<TArgs>(
+        NotificationTrace trace,
         TArgs? e,
         Func<MetiaConfiguration.EnabledEventsConfiguration, bool> isEnabled,
         out MetiaConfiguration config,
@@ -446,20 +499,38 @@ public sealed class EventSubscriberService : BackgroundService
 
         if (shouldHandle is not null && !shouldHandle(e))
         {
+            Filter(trace, e switch
+            {
+                VideoReleaseSearchCompletedEventArgs { IsCancelled: true } => "cancelled search",
+                VideoReleaseSearchCompletedEventArgs { IsSaved: false } => "unsaved search",
+                VideoReleaseSavedEventArgs => "automatic match handled by SearchCompleted",
+                VideoReleaseDeletedEventArgs => "release replacement",
+                VideoFileHashedEventArgs => "hash events skipped or existing file",
+                SeriesInfoUpdatedEventArgs => "not a Shoko series",
+                _ => "event predicate",
+            });
             config = null!;
             return false;
         }
 
         config = _configurationProvider.Load();
         if (string.IsNullOrWhiteSpace(config.DiscordWebhookUrl))
+        {
+            Filter(trace, "missing webhook");
             return false;
+        }
 
         var enabledEvents = config.EnabledEvents;
-        return enabledEvents is not null && isEnabled(enabledEvents);
+        if (enabledEvents is not null && isEnabled(enabledEvents))
+            return true;
+
+        Filter(trace, "event disabled");
+        return false;
     }
 
     private void OnNotificationDropped(NotificationEnvelope envelope)
     {
+        Filter(envelope.Trace, "queue full or closed");
         if (Interlocked.Increment(ref _droppedNotifications) == 1)
         {
             _logger.LogWarning(
