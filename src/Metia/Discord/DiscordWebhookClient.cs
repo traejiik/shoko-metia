@@ -122,9 +122,17 @@ public sealed class DiscordWebhookClient
         CancellationToken cancellationToken = default) =>
         SendConfiguredAsync(_configurationProvider.Load(), webhookUrl, envelope, cancellationToken);
 
+    internal sealed class AttemptBudget
+    {
+        internal int Attempts { get; set; }
+        internal int TransientRetries { get; set; }
+        internal bool UsePlainJson { get; set; }
+        internal bool Exhausted => Attempts > MaxRetries;
+    }
+
     internal async Task<bool> SendConfiguredAsync(
         MetiaConfiguration config, string? webhookUrl, NotificationEnvelope envelope, CancellationToken cancellationToken,
-        Action? waiting = null, Func<bool>? stillCurrent = null, bool retryTransient = true)
+        Action? waiting = null, Func<bool>? stillCurrent = null, bool retryTransient = true, AttemptBudget? budget = null)
     {
         ArgumentNullException.ThrowIfNull(envelope);
         ArgumentNullException.ThrowIfNull(envelope.Payload);
@@ -138,6 +146,7 @@ public sealed class DiscordWebhookClient
             return false;
         }
 
+        budget ??= new AttemptBudget();
         try
         {
             var payloadToSend = envelope.Payload with
@@ -147,26 +156,30 @@ public sealed class DiscordWebhookClient
             };
             List<LoadedAttachment> loadedAttachments = [];
 
-            if (envelope.Attachments.Count > 0)
+            if (budget.UsePlainJson)
+                payloadToSend = StripUnattachedMedia(payloadToSend, EmptyAttachmentUrls);
+            else
             {
-                loadedAttachments = await LoadAttachmentsAsync(envelope.Attachments, cancellationToken).ConfigureAwait(false);
-            }
-            if (payloadToSend.Embeds?.Any(embed => embed.Author?.IconUrl == DiscordEmbedFormatter.DefaultAuthorIconUrl) == true)
-                loadedAttachments.Add(Symbol.Value);
+                if (envelope.Attachments.Count > 0)
+                {
+                    loadedAttachments = await LoadAttachmentsAsync(envelope.Attachments, cancellationToken).ConfigureAwait(false);
+                }
+                if (payloadToSend.Embeds?.Any(embed => embed.Author?.IconUrl == DiscordEmbedFormatter.DefaultAuthorIconUrl) == true)
+                    loadedAttachments.Add(Symbol.Value);
 
-            if (envelope.Attachments.Count > 0)
-            {
-                var attachedUrls = loadedAttachments
-                    .Select(a => $"{AttachmentUrlPrefix}{a.Descriptor.FileName}")
-                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
-                payloadToSend = StripUnattachedMedia(payloadToSend, attachedUrls);
+                if (envelope.Attachments.Count > 0)
+                {
+                    var attachedUrls = loadedAttachments
+                        .Select(a => $"{AttachmentUrlPrefix}{a.Descriptor.FileName}")
+                        .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    payloadToSend = StripUnattachedMedia(payloadToSend, attachedUrls);
+                }
             }
 
             var json = JsonSerializer.Serialize(payloadToSend, SerializerOptions);
 
             var operation = envelope.Trace.Operation;
-            var transient = 0;
-            for (var attempt = 1; ; attempt++)
+            while (!budget.Exhausted)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (stillCurrent?.Invoke() == false)
@@ -175,6 +188,7 @@ public sealed class DiscordWebhookClient
                     return false;
                 }
 
+                var attempt = ++budget.Attempts;
                 TimeSpan delay;
                 try
                 {
@@ -186,8 +200,8 @@ public sealed class DiscordWebhookClient
                     var status = response.StatusCode;
                     if (attempt <= MaxRetries && status == HttpStatusCode.TooManyRequests)
                         delay = GetRetryAfterDelay(response);
-                    else if (attempt <= MaxRetries && retryTransient && (int)status is >= 500 and < 600 && transient < TransientDelays.Length)
-                        delay = TransientDelays[transient++];
+                    else if (attempt <= MaxRetries && retryTransient && (int)status is >= 500 and < 600 && budget.TransientRetries < TransientDelays.Length)
+                        delay = TransientDelays[budget.TransientRetries++];
                     else if (attempt <= MaxRetries && loadedAttachments.Count > 0 &&
                         status is HttpStatusCode.BadRequest or HttpStatusCode.RequestEntityTooLarge or HttpStatusCode.UnsupportedMediaType or HttpStatusCode.UnprocessableEntity)
                     {
@@ -195,6 +209,7 @@ public sealed class DiscordWebhookClient
                             (int)status, operation);
                         json = JsonSerializer.Serialize(StripUnattachedMedia(payloadToSend, EmptyAttachmentUrls), SerializerOptions);
                         loadedAttachments.Clear();
+                        budget.UsePlainJson = true;
                         continue;
                     }
                     else
@@ -207,18 +222,19 @@ public sealed class DiscordWebhookClient
                 }
                 catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
                 {
-                    if (!retryTransient || attempt > MaxRetries || transient >= TransientDelays.Length)
+                    if (!retryTransient || attempt > MaxRetries || budget.TransientRetries >= TransientDelays.Length)
                     {
                         _logger.LogError("Metia webhook operation={Operation} failed error={Error}", operation, ex.GetType().Name);
                         return false;
                     }
-                    delay = TransientDelays[transient++];
+                    delay = TransientDelays[budget.TransientRetries++];
                     _logger.LogWarning("Metia webhook error={Error} operation={Operation} attempt={Attempt} retry in {DelayMs} ms",
                         ex.GetType().Name, operation, attempt, delay.TotalMilliseconds);
                 }
                 waiting?.Invoke();
                 await DelayAsync(delay, cancellationToken).ConfigureAwait(false);
             }
+            return false;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

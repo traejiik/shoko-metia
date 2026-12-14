@@ -637,10 +637,13 @@ public class DiscordWebhookClientTests
     }
 
     [Theory]
-    [InlineData(HttpStatusCode.BadRequest)]
-    [InlineData(HttpStatusCode.RequestEntityTooLarge)]
+    [InlineData(HttpStatusCode.BadRequest, null, null, "Metia", MetiaConfiguration.DefaultAvatarUrl)]
+    [InlineData(HttpStatusCode.BadRequest, "Library", null, "Library", MetiaConfiguration.DefaultAvatarUrl)]
+    [InlineData(HttpStatusCode.BadRequest, null, "https://example.org/library.png", "Metia", "https://example.org/library.png")]
+    [InlineData(HttpStatusCode.BadRequest, "Library", "https://example.org/library.png", "Library", "https://example.org/library.png")]
+    [InlineData(HttpStatusCode.RequestEntityTooLarge, "Library", "https://example.org/library.png", "Library", "https://example.org/library.png")]
     public async Task SendNotificationAsync_OnPayloadRejection_FallsBackOnceToPlainJsonWithoutAttachmentMedia(
-        HttpStatusCode failureStatus)
+        HttpStatusCode failureStatus, string? sender, string? avatar, string expectedSender, string expectedAvatar)
     {
         var tempDir = Directory.CreateTempSubdirectory("metia-test-");
         try
@@ -654,7 +657,7 @@ public class DiscordWebhookClientTests
                 attempt++;
                 return Task.FromResult(new HttpResponseMessage(attempt == 1 ? failureStatus : HttpStatusCode.NoContent));
             });
-            var (client, logger) = CreateClient(handler, () => new MetiaConfiguration { DiscordWebhookUrl = ValidWebhookUrl, SenderName = "Library", AvatarUrl = "https://example.org/library.png" });
+            var (client, logger) = CreateClient(handler, () => new MetiaConfiguration { DiscordWebhookUrl = ValidWebhookUrl, SenderName = sender, AvatarUrl = avatar });
 
             var envelope = new NotificationEnvelope(
                 new DiscordWebhookPayload
@@ -685,8 +688,8 @@ public class DiscordWebhookClientTests
             using var uploaded = JsonDocument.Parse(part.Bytes);
             foreach (var body in new[] { uploaded.RootElement, json.RootElement })
             {
-                Assert.Equal("Library", body.GetProperty("username").GetString());
-                Assert.Equal("https://example.org/library.png", body.GetProperty("avatar_url").GetString());
+                Assert.Equal(expectedSender, body.GetProperty("username").GetString());
+                Assert.Equal(expectedAvatar, body.GetProperty("avatar_url").GetString());
             }
             var embed = json.RootElement.GetProperty("embeds")[0];
             Assert.False(embed.TryGetProperty("thumbnail", out _));

@@ -55,7 +55,8 @@ internal sealed class NotificationDispatcher(DiscordWebhookClient client,
             }
 
             var waiting = work.Waiting;
-            while (true)
+            var budget = new DiscordWebhookClient.AttemptBudget();
+            while (!budget.Exhausted)
             {
                 if (RemoveObsoleteMembers(work, url) is not { } current)
                 {
@@ -65,7 +66,7 @@ internal sealed class NotificationDispatcher(DiscordWebhookClient client,
 
                 work = current;
                 delivered = await client.SendConfiguredAsync(config, url, work.Envelope, token,
-                    () => waiting.TrySetResult(), Current).ConfigureAwait(false);
+                    () => waiting.TrySetResult(), Current, budget: budget).ConfigureAwait(false);
                 if (delivered || !obsolete || work.Rebuild is null || baseline?.MaintenanceActive == true ||
                     !string.Equals(url, configuration.Load().DiscordWebhookUrl, StringComparison.Ordinal))
                     break;

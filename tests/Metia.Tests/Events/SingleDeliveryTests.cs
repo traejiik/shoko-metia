@@ -36,6 +36,98 @@ public partial class EventSubscriberServiceTests
     private static long Rows(NotificationHistoryStore db, string table) =>
         db.Run(s => (long)s.Scalar($"SELECT COUNT(*) FROM {table}")!, false);
 
+    [Fact]
+    public async Task Rescan_WithExistingRelease_DoesNotRearmMatchedVideo()
+    {
+        var clock = new FakeTimeProvider();
+        using var db = OpenHistory(clock);
+        var config = AllEventsEnabledConfig();
+        var baseline = StartHistory(db, clock);
+        var release = ManualRelease();
+        var video = StubWith<IVideo>(new Dictionary<string, object?>
+        {
+            [nameof(IVideo.LocalID)] = 1,
+            [nameof(IVideo.ImportedAt)] = clock.GetUtcNow().UtcDateTime.AddDays(-1),
+            [nameof(IVideo.ReleaseInfo)] = release,
+            [nameof(IVideo.IsRecognized)] = true,
+        });
+        baseline.Observe(video, new(Lifecycle.Matched, Eligible: false));
+        var (_, events, _, http, _, _, service) = CreateHarness(() => config, timeProvider: clock, baseline: baseline);
+        using var lifetime = service;
+        await service.StartAsync(default);
+
+        events.Raise(nameof(IVideoReleaseService.SearchCompleted), CreateSearchCompletedArgs(video, false, false, true));
+        events.Raise(nameof(IVideoReleaseService.ReleaseSaved), new Shoko.Abstractions.Video.Events.VideoReleaseSavedEventArgs
+        {
+            Video = video,
+            ReleaseInfo = release,
+        });
+        await service.StopAsync(default);
+
+        Assert.Empty(http.Deliveries);
+        Assert.Equal("Matched", db.Run(s => s.Scalar("SELECT state FROM observations WHERE subject='video:1'"), false));
+    }
+
+    [Fact]
+    public async Task BatchedDelivery_PruningMembersDoesNotRestartTheHttpAttemptBudget()
+    {
+        var clock = new FakeTimeProvider();
+        using var db = OpenHistory(clock);
+        var config = AllEventsEnabledConfig();
+        config.Batching = new() { Enabled = true, MinimumBatchSize = 2 };
+        var baseline = StartHistory(db, clock);
+        var videos = Enumerable.Range(1, 6).Select(id => ImportedVideo(clock, id)).ToArray();
+        var resolved = 0;
+        var (_, events, _, http, _, _, service) = CreateHarness(() => config, timeProvider: clock,
+            baseline: baseline, delay: (_, _) =>
+            {
+                baseline.Observe(videos[resolved++], new(Lifecycle.Matched, "episode"));
+                return Task.CompletedTask;
+            });
+        using var lifetime = service;
+        await service.StartAsync(default);
+
+        for (var i = 0; i < 5; i++)
+            http.Responses.Enqueue(HttpStatusCode.TooManyRequests);
+        foreach (var video in videos)
+            events.Raise(nameof(IVideoReleaseService.SearchCompleted), CreateSearchCompletedArgs(video, false, false, true));
+        await service.StopAsync(default);
+
+        Assert.Equal(4, http.Attempts);
+        Assert.Empty(http.Deliveries);
+        Assert.Equal(0, Rows(db, "pending"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ReimportNotifications_RespectSettingAfterARepeatedFailedSearch(bool notifyReimports)
+    {
+        var clock = new FakeTimeProvider();
+        using var db = OpenHistory(clock);
+        var config = AllEventsEnabledConfig();
+        config.NotificationBehaviour.NotifyReimports = notifyReimports;
+        var baseline = StartHistory(db, clock);
+        var video = ImportedVideo(clock, 1);
+        baseline.Observe(video, new(Lifecycle.Removed));
+        baseline.RecordNewVideo(video);
+        var (_, events, _, http, _, _, service) = CreateHarness(() => config, timeProvider: clock, baseline: baseline);
+        using var lifetime = service;
+        await service.StartAsync(default);
+
+        for (var i = 0; i < 2; i++)
+            events.Raise(nameof(IVideoReleaseService.SearchCompleted), CreateSearchCompletedArgs(video, false, false, true));
+        await http.WaitForRequestCountAsync(1);
+        events.Raise(nameof(IVideoReleaseService.ReleaseSaved), new Shoko.Abstractions.Video.Events.VideoReleaseSavedEventArgs
+        {
+            Video = video,
+            ReleaseInfo = ManualRelease(),
+        });
+        await service.StopAsync(default);
+
+        Assert.Equal(notifyReimports ? 2 : 1, http.Deliveries.Count);
+    }
+
     [Theory]
     [InlineData(15)]
     [InlineData(120)]

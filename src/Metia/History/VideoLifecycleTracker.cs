@@ -3,7 +3,7 @@ using Session = Metia.History.NotificationHistoryStore.Session;
 
 namespace Metia.History;
 
-internal enum Lifecycle { Detected, Hashed, Reimported, Relocated, Matched, Unmatched, ReleaseDeleted, Removed, SeriesAdded, SeriesRemoved }
+internal enum Lifecycle { Detected, Hashed, Reimported, ReimportUnmatched, Relocated, Matched, Unmatched, ReleaseDeleted, Removed, SeriesAdded, SeriesRemoved }
 internal sealed record VideoState(Lifecycle State, string? Fingerprint = null, bool Eligible = true);
 internal sealed record Transition(string Subject, VideoState? Previous, VideoState Current, long Generation);
 
@@ -60,11 +60,18 @@ internal sealed class VideoLifecycleTracker(NotificationHistoryStore history)
                 generation = reader.GetInt64(3);
                 // Late hash notifications can supersede a silent scan, but cannot
                 // restart a lifecycle whose real match/failure was already observed.
-                if (verifiedImport && prior.Eligible && prior.State != Lifecycle.Removed)
+                if (verifiedImport && (prior.State is Lifecycle.Reimported or Lifecycle.ReimportUnmatched
+                    || prior.Eligible && prior.State != Lifecycle.Removed))
                     return new(subject, prior, prior, generation);
 
                 if (verifiedImport && prior.State == Lifecycle.Removed)
                     next = next with { State = Lifecycle.Reimported };
+
+                // A failed search can occur between reimport and its eventual
+                // match. Preserve provenance across further searches and restarts.
+                if (next.State == Lifecycle.Unmatched &&
+                    prior.State is Lifecycle.Removed or Lifecycle.Reimported or Lifecycle.ReimportUnmatched)
+                    next = next with { State = Lifecycle.ReimportUnmatched };
 
                 if (prior.State == Lifecycle.Matched && next.State == Lifecycle.Matched)
                 {

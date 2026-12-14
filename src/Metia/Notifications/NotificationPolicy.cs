@@ -7,7 +7,7 @@ internal static class NotificationPolicy
 {
     internal static bool AllowsMatch(VideoState? previous, NotificationOptions options, DateTime? importedAt, DateTimeOffset now)
     {
-        if (previous?.State is Lifecycle.Removed or Lifecycle.Reimported && !options.NotifyReimports)
+        if (previous?.State is Lifecycle.Removed or Lifecycle.Reimported or Lifecycle.ReimportUnmatched && !options.NotifyReimports)
             return false;
 
         return options.MatchPolicy switch

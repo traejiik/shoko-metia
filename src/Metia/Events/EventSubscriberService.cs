@@ -354,7 +354,9 @@ public sealed class EventSubscriberService : BackgroundService
                 _tokenMapBuilder.BuildForMappingFailed(args, config.ShokoWebUiBaseUrl),
                 config.InstanceName),
             // The Web UI's link tool previews with saveRelease: false (IsSaved = false); import-queue failures always set IsSaved.
-            args => !args.IsSuccessful && !args.IsCancelled && args.IsSaved,
+            // A forced search can return no candidate while the saved release remains.
+            args => !args.IsSuccessful && !args.IsCancelled && args.IsSaved
+                && args.Video?.ReleaseInfo is null && args.Video?.IsRecognized != true,
             args => (DiscordEmbedFormatter.ResolveFileName(null, args.Video), args.Video?.Size ?? 0));
     }
 
