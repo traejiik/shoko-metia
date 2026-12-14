@@ -3,51 +3,58 @@
 
 <p align="center"><img src="docs/assets/branding/metia-banner.svg" width="100%" alt="Metia logo: a round mirror drawn as a speech bubble"></p>
 
-Discord webhook notifications for Shoko Server.
+> [!IMPORTANT]
+> ***Credit:***  
+> *Metia builds on [ShokoDenDen](https://github.com/r33Cy/ShokoDenDen) by Reece ([at this commit](https://github.com/r33Cy/ShokoDenDen/tree/8e1fca3a59b2732d8d2259ec3729fff0c2416ff7)), used under the MIT license.*
 
-## Install
+## About
 
-1. In the Shoko Web UI, open **Settings > Plugin Management > Repositories**
+Metia posts Shoko Server events to Discord through a webhook.
 
-2. Add a new repository with the name `TJK Plugins` (or anything you like) and a `Repository URL` of:
+## Installation
+
+### Requirements
+
+- Shoko Server with plugin abstractions 6.0.1 or newer.
+- A Discord webhook for the channel to post in.
+
+### From the TJK Plugins repository
+
+1. In the Shoko Web UI, open **Settings > Plugin Management > Repositories** and add:
 
    ```link
    https://raw.githubusercontent.com/traejiik/tjk-plugins/main/shoko-manifest.json
    ```
 
-3. Refresh and navigate to **Browse**
+2. Open **Browse**, install **Metia** and restart Shoko.
+3. Open Metia's plugin page and paste your webhook URL.
 
-4. Search for Metia and click install (or click the dropdown to choose your intended version)
+## Features
 
-5. Restart Shoko, then open Metia in its dedicated plugin page
+- **Events:** new and hashed files, matched episodes, failed matches, relocated and deleted files, deleted releases, and series added or removed. Each one can be turned on or off.
+- **Batching:** bursts of matched episodes or file events become one summary post.
+- **No repeats:** an existing library stays quiet on first start, and each event posts once per webhook.
+- **Reminders:** optional reminders for files that still need a manual match.
+- **Your own look:** sender name, avatar, accent colour and the card's fields.
+- **[History controls](docs/guide.md#manage-notification-history):** clear delivery history or rebuild the library baseline from the plugin page.
 
-## Notification behaviour
+The [guide](docs/guide.md) explains how Metia decides what to post.
 
-Metia announces new imports and matches that resolve a known failure. Existing-library protection records the library silently on startup so unchanged rescans stay quiet. Choose **Legacy age filter** if you want to limit match alerts to recently imported files. Its default window is 10 minutes.
+## Troubleshooting
 
-Duplicate prevention applies per event and Discord destination. File cooldowns and reminder intervals start when Discord accepts a post. Unresolved reminders default to **Never**. When enabled, a reminder can be sent on the next failed search after the interval. A failed send leaves the event eligible for a later attempt. Each accepted batch confirms only the members it contains.
+- **The same notification posts twice:** see [Troubleshooting repeated notifications](docs/guide.md#troubleshooting-repeated-notifications).
+- **Shoko logs `Metia history unavailable`:** restore a backup as [Notification history storage](docs/notification-history.md) describes.
+- **Something else:** [open an issue](https://github.com/traejiik/shoko-metia/issues) with the Metia and Shoko Server versions and the Metia lines from Shoko's log. Leave your webhook URL out.
 
-### Manage Notification History
+## Build
 
-| Control | Effect |
-| --- | --- |
-| Remember history across restarts | Saves delivery records and the library baseline. Changing this setting requires a Shoko restart. |
-| Clear delivery history | Forgets which alerts were sent. Keeps the baseline and queues no replay. |
-| Rebuild library baseline | Scans the current library silently and keeps delivery records that still apply. |
-| Reset notification history | Clears delivery records and builds a fresh protected baseline. |
+Needs the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) and git:
 
-Before manually replacing the history database, stop Shoko and back up the Metia configuration and database together. If Shoko logs `Metia history unavailable`, restore a known-good backup with the matching configuration and plugin version, then restart. See [Notification history storage](docs/notification-history.md) for the database location and recovery details.
+```sh
+git submodule update --init
+dotnet build src/Metia/Metia.csproj -c Release
+```
 
-## Troubleshooting repeated notifications
+---
 
-Search Shoko’s JSON logs for `Metia.Services.EventSubscriberService` and `Metia.Discord.DiscordWebhookClient`. In Docker output, look for `EventSubscriberService` or `DiscordWebhookClient`.
-
-At **Info**, look for `Metia delivered MappingFailed`. Repeated entries with the same `subject` and different `operation` IDs indicate separate notifications for the same video. An `unknown` subject cannot identify a video.
-
-At **Debug**, follow an operation ID through receipt, filtering, queueing and HTTP responses. Multiple attempts under one operation indicate a retry or attachment fallback. For a summary, follow the `batch` ID from the individual event to its delivery. A delivery entry means Discord accepted the request. These records are written to Shoko’s logs. Metia does not upload them.
-
-A timeout or restart can leave delivery uncertain. If Discord accepted a request before Metia recorded the receipt, a later attempt can post it again. Check the destination channel and the matching operation ID before changing history settings.
-
-## Artwork
-
-The Nunito font used to create the wordmark has its own [SIL Open Font License notice](docs/assets/branding/OFL-Nunito.txt).
+[License (MIT)](LICENSE) · [Nunito font license](docs/assets/branding/OFL-Nunito.txt)
