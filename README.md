@@ -5,7 +5,7 @@
 
 > [!IMPORTANT]
 > ***Credit:***  
-> *Metia builds on [ShokoDenDen](https://github.com/r33Cy/ShokoDenDen) by Reece ([at this commit](https://github.com/r33Cy/ShokoDenDen/tree/8e1fca3a59b2732d8d2259ec3729fff0c2416ff7)), used under the MIT license.*
+> *Metia builds on [ShokoDenDen](https://github.com/r33Cy/ShokoDenDen) by Reece, used under the MIT license.*
 
 ## About
 
