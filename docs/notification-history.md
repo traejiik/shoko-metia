@@ -2,7 +2,17 @@
 
 Metia uses the SQLite provider supplied by Shoko. The release plugin references Microsoft.Data.Sqlite.Core 10.0.12 at compile time. Only the test project brings its own SQLite runtime. The server stores Metia's database at `<DatabasePath>/8b48c06b-a6cb-40bf-a5d7-05ebb9ec0deb/notifications.db3`, outside the installation directory.
 
-The history service opens its own database at startup. Library enumeration and notification routing remain separate implementation phases. Installing this storage layer alone does not change delivery behaviour or seed the library.
+## Existing-library protection
+
+Metia records a UTC boundary when it first opens its history. After Shoko reports startup complete and its library database is available, Metia reads the current videos, release links and recognition status. It never asks Shoko to run a new search.
+
+Shoko's `GetAllVideos()` returns a complete collection. Metia sorts it by local video ID and commits up to 500 observations and the last processed ID together. Interrupted scans resume after that ID on restart. A completed scan skips enumeration on subsequent starts. A rebuild takes a new scan boundary while retaining the original installation time. Live observations take priority over an older snapshot.
+
+- Existing matches and unresolved videos start silently. Repeated observations of those states remain ineligible.
+- A video imported after the installation boundary or verified as new by Shoko's hash event can notify. Detection alone does not establish a new video.
+- When import time is missing and no earlier state is known, Metia records the first observation silently. It cannot infer an earlier failure it never observed.
+- A known unmatched video can transition to matched. The existing ten-minute match filter still applies to delivery until the lifecycle policy phase.
+- If the history database is unavailable, Metia protects against bulk notifications by withholding match and failed-match cards. Check Shoko logs for `Metia history unavailable` and restore access before restarting.
 
 ## Consistency
 
@@ -23,3 +33,9 @@ To repeat the measurement, run the following from the repository root.
 ```sh
 dotnet test tests/Metia.Tests -c Release --filter SyntheticLibrary_PersistsFortyThousandObservations --logger "console;verbosity=detailed"
 ```
+
+## Baseline verification on 2026-12-14
+
+On Shoko Server 6.0.1, the initial scan recorded three unmatched videos with eligibility disabled. The same epoch and three rows survived a restart with no second scan logged. SQLite integrity checks passed and there were no receipts. Receipt-based delivery tracking is a later phase.
+
+The synthetic baseline test seeded 40,000 videos in 2,395 ms in one local release run. Replaying all 40,000 unchanged states produced zero eligible transitions. This uses synthetic Shoko objects and local SQLite, so it excludes server-side library lookup costs. A separate event subscriber test used a recording HTTP handler to verify silence for existing videos and one post for a new import. No live Discord webhook was used.

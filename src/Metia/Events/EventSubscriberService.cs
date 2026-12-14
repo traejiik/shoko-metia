@@ -13,6 +13,7 @@ using Metia.Configuration;
 using Metia.Discord;
 using Metia.Templates;
 using Metia.Notifications;
+using Metia.History;
 
 namespace Metia.Services;
 
@@ -40,6 +41,7 @@ public sealed class EventSubscriberService : BackgroundService
     private readonly RecentEventDeduplicator _recentMatchedVideos;
     private readonly RecentEventDeduplicator _recentDetectedFiles;
     private readonly TimeProvider _timeProvider;
+    private readonly LibraryBaselineService? _baseline;
     private int _droppedNotifications;
 
     /// <summary>
@@ -55,6 +57,7 @@ public sealed class EventSubscriberService : BackgroundService
     /// <param name="logger">Logger instance.</param>
     /// <param name="imageManager">Optional Shoko image manager used to resolve public remote artwork URLs.</param>
     /// <param name="timeProvider">Optional time provider for batching timers (defaults to <see cref="TimeProvider.System"/>).</param>
+    /// <param name="baseline">Existing-library protection supplied by the plugin host.</param>
     public EventSubscriberService(
         IVideoService videoService,
         IVideoReleaseService videoReleaseService,
@@ -65,7 +68,8 @@ public sealed class EventSubscriberService : BackgroundService
         DiscordWebhookClient discordWebhookClient,
         ILogger<EventSubscriberService> logger,
         IImageManager? imageManager = null,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        LibraryBaselineService? baseline = null)
     {
         ArgumentNullException.ThrowIfNull(videoService);
         ArgumentNullException.ThrowIfNull(videoReleaseService);
@@ -86,6 +90,7 @@ public sealed class EventSubscriberService : BackgroundService
         _discordWebhookClient = discordWebhookClient;
         _logger = logger;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _baseline = baseline;
         _channel = Channel.CreateBounded<NotificationEnvelope>(
             new BoundedChannelOptions(ChannelCapacity)
             {
@@ -307,7 +312,7 @@ public sealed class EventSubscriberService : BackgroundService
 
     private void OnSearchCompleted(object? sender, VideoReleaseSearchCompletedEventArgs e)
     {
-        if (e is not null && e.IsSuccessful && e.IsSaved)
+        if (e is not null && e.IsSuccessful && e.IsSaved && !e.IsCancelled)
         {
             HandleMatched(
                 nameof(IVideoReleaseService.SearchCompleted),
@@ -502,14 +507,20 @@ public sealed class EventSubscriberService : BackgroundService
         }
 
         config = _configurationProvider.Load();
+        var enabled = config.EnabledEvents is { } events && isEnabled(events);
+        if (_baseline is not null && !_baseline.Allows(e, enabled && !string.IsNullOrWhiteSpace(config.DiscordWebhookUrl)))
+        {
+            Filter(trace, "existing library");
+            return false;
+        }
+
         if (string.IsNullOrWhiteSpace(config.DiscordWebhookUrl))
         {
             Filter(trace, "missing webhook");
             return false;
         }
 
-        var enabledEvents = config.EnabledEvents;
-        if (enabledEvents is not null && isEnabled(enabledEvents))
+        if (enabled)
             return true;
 
         Filter(trace, "event disabled");

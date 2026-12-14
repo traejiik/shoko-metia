@@ -21,10 +21,14 @@ internal sealed class VideoLifecycleTracker(NotificationHistoryStore history)
             return true;
         });
 
-    private static Transition Observe(Session session, NotificationIdentity id, VideoState next)
+    internal static Transition Observe(Session session, NotificationIdentity id, VideoState next,
+        bool protectFirst = false, bool verifiedImport = false)
     {
         var video = ResolveVideo(session, id);
         var subject = id.Subject == id.Video ? video! : id.Subject;
+        // A live observation (even an unchanged one) takes precedence over a
+        // rebuild snapshot. The marker is removed in the same transaction.
+        session.Execute("DELETE FROM metadata WHERE name='refresh:' || @p0", subject);
         var physical = subject.StartsWith("file:", StringComparison.Ordinal);
         if (physical)
         {
@@ -48,11 +52,30 @@ internal sealed class VideoLifecycleTracker(NotificationHistoryStore history)
                     throw new InvalidDataException();
                 prior = new(state, reader.IsDBNull(1) ? null : reader.GetString(1), reader.GetBoolean(2));
                 generation = reader.GetInt64(3);
+                // Late hash notifications can supersede a silent scan, but cannot
+                // restart a lifecycle whose real match/failure was already observed.
+                if (verifiedImport && prior.Eligible && prior.State != Lifecycle.Removed)
+                    return new(subject, prior, prior, generation);
+
+                if (prior.State == Lifecycle.Matched && next.State == Lifecycle.Matched)
+                {
+                    if (next.Fingerprint is null)
+                        return new(subject, prior, prior, generation);
+                    if (prior.Fingerprint is null)
+                    {
+                        session.Execute("UPDATE observations SET fingerprint=@p1 WHERE subject=@p0", subject, next.Fingerprint);
+                        return new(subject, prior, prior with { Fingerprint = next.Fingerprint }, generation);
+                    }
+                }
+
                 // Changing a notification toggle cannot resurrect an already observed transition.
                 if (prior.State == next.State && prior.Fingerprint == next.Fingerprint)
                     return new(subject, prior, prior, generation);
             }
         }
+
+        if (prior is null && protectFirst)
+            next = next with { Eligible = false };
 
         // File events have independent cooldowns within one physical lifetime.
         var newGeneration = prior is null || !physical || prior.State == Lifecycle.Removed || next.State == Lifecycle.Removed;

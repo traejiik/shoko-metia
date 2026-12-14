@@ -19,6 +19,7 @@ internal sealed record NotificationIdentity(string Subject, string? Video = null
 {
     internal static NotificationIdentity? Resolve(object? shokoEvent) => shokoEvent switch
     {
+        IVideo video => Content(video),
         VideoFileDetectedEventArgs file => Physical(file.ManagedFolder, file.RelativePath, file.Path),
         VideoFileEventArgs file => Physical(file.ManagedFolder, file.RelativePath, file.Path, file.Video,
             file is VideoFileRelocatedEventArgs moved

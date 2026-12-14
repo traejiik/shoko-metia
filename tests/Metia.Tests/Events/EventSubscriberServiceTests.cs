@@ -20,6 +20,7 @@ using Shoko.Abstractions.Video.Hashing;
 using Shoko.Abstractions.Video.Release;
 using Shoko.Abstractions.Video.Services;
 using Metia.Configuration;
+using Metia.History;
 using Metia.Discord;
 using Metia.Services;
 using Metia.Templates;
@@ -38,6 +39,41 @@ public class EventSubscriberServiceTests : IDisposable
             if (Directory.Exists(dir))
                 Directory.Delete(dir, recursive: true);
         }
+    }
+
+    [Fact]
+    public async Task Baseline_SilencesExistingRescanAndAllowsNewImport()
+    {
+        var clock = new FakeTimeProvider();
+        var directory = Directory.CreateTempSubdirectory("metia-rescan-").FullName;
+        _tempDirs.Add(directory);
+        using var db = new NotificationHistoryStore(Path.Combine(directory, "history.db3"),
+            new CapturingLogger<NotificationHistoryStore>(), clock);
+        IVideo Video(int id, bool recognized, DateTime? imported = null) =>
+            StubWith<IVideo>(new Dictionary<string, object?>
+            {
+                [nameof(IVideo.LocalID)] = id,
+                [nameof(IVideo.ImportedAt)] = imported,
+                [nameof(IVideo.IsRecognized)] = recognized,
+            });
+        var matched = Video(1, true);
+        var unresolved = Video(2, false);
+        var baseline = new LibraryBaselineService(db, () => [matched, unresolved], clock,
+            new CapturingLogger<LibraryBaselineService>());
+        await baseline.InitializeAsync(default);
+        var (_, events, _, http, logger, _, service) = CreateHarness(() => AllEventsEnabledConfig(), timeProvider: clock, baseline: baseline);
+        using var lifetime = service;
+        await service.StartAsync(default);
+        void Search(IVideo video, bool success) => events.Raise(nameof(IVideoReleaseService.SearchCompleted),
+            CreateSearchCompletedArgs(video, success, false, true));
+        Search(matched, true);
+        Search(unresolved, false);
+        Search(Video(3, false), false);
+        clock.Advance(TimeSpan.FromMinutes(1));
+        Search(Video(4, true, clock.GetUtcNow().UtcDateTime), true);
+        await service.StopAsync(default);
+        Assert.Equal(["Episode Matched"], http.DeliveredLabels);
+        Assert.Equal(3, logger.Entries.Count(x => x.Message.Contains("reason=existing library")));
     }
 
     [Fact]
@@ -1935,7 +1971,8 @@ public class EventSubscriberServiceTests : IDisposable
         EventSubscriberService Service) CreateHarness(
             Func<MetiaConfiguration> getConfig,
             IImageManager? imageManager = null,
-            TimeProvider? timeProvider = null)
+            TimeProvider? timeProvider = null,
+            LibraryBaselineService? baseline = null)
     {
         var (videoProxy, videoService) = CreateEventProxy<IVideoService>();
         var (releaseProxy, releaseService) = CreateEventProxy<IVideoReleaseService>();
@@ -1969,7 +2006,8 @@ public class EventSubscriberServiceTests : IDisposable
             webhookClient,
             logger,
             imageManager,
-            timeProvider);
+            timeProvider,
+            baseline);
 
         return (videoProxy, releaseProxy, metadataProxy, httpHandler, logger, templateProvider, service);
     }

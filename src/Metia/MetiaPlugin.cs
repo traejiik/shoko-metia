@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Shoko.Abstractions.Plugin;
+using Shoko.Abstractions.Video.Services;
 using Shoko.Abstractions.Plugin.Enums;
 using Shoko.Abstractions.Plugin.Models;
 using Metia.Configuration;
@@ -79,7 +80,13 @@ public class MetiaPlugin : IPlugin, IPluginServiceRegistration, IPluginApplicati
             Path.Combine(applicationPaths.DatabasePath, PluginId.ToString(), "notifications.db3"),
             provider.GetRequiredService<ILogger<NotificationHistoryStore>>(), provider.GetRequiredService<TimeProvider>()));
         serviceCollection.AddSingleton<VideoLifecycleTracker>();
+        serviceCollection.AddSingleton(provider => new LibraryBaselineService(
+            provider.GetRequiredService<NotificationHistoryStore>(),
+            provider.GetRequiredService<IVideoService>().GetAllVideos,
+            provider.GetRequiredService<TimeProvider>(),
+            provider.GetRequiredService<ILogger<LibraryBaselineService>>()));
         serviceCollection.AddHostedService<HistoryMaintenance>();
+        serviceCollection.AddHostedService<LibraryBaselineWorker>();
         serviceCollection.AddHostedService<EventSubscriberService>();
     }
 }
