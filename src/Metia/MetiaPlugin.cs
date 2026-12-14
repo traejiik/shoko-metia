@@ -6,6 +6,8 @@ using Shoko.Abstractions.Plugin.Enums;
 using Shoko.Abstractions.Plugin.Models;
 using Metia.Configuration;
 using Metia.Discord;
+using Metia.History;
+using Microsoft.Extensions.Logging;
 using Metia.Services;
 using Metia.Templates;
 using Metia.Web;
@@ -73,6 +75,11 @@ public class MetiaPlugin : IPlugin, IPluginServiceRegistration, IPluginApplicati
         serviceCollection.TryAddSingleton(TimeProvider.System);
         serviceCollection.AddSingleton<NotificationTemplateProvider>();
         serviceCollection.AddSingleton<TokenMapBuilder>();
+        serviceCollection.AddSingleton(provider => new NotificationHistoryStore(
+            Path.Combine(applicationPaths.DatabasePath, PluginId.ToString(), "notifications.db3"),
+            provider.GetRequiredService<ILogger<NotificationHistoryStore>>(), provider.GetRequiredService<TimeProvider>()));
+        serviceCollection.AddSingleton<VideoLifecycleTracker>();
+        serviceCollection.AddHostedService<HistoryMaintenance>();
         serviceCollection.AddHostedService<EventSubscriberService>();
     }
 }

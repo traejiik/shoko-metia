@@ -1,0 +1,107 @@
+using Metia.Notifications;
+using Session = Metia.History.NotificationHistoryStore.Session;
+
+namespace Metia.History;
+
+internal enum Lifecycle { Detected, Hashed, Relocated, Matched, Unmatched, ReleaseDeleted, Removed, SeriesAdded, SeriesRemoved }
+internal sealed record VideoState(Lifecycle State, string? Fingerprint = null, bool Eligible = true);
+internal sealed record Transition(string Subject, VideoState? Previous, VideoState Current, long Generation);
+
+internal sealed class VideoLifecycleTracker(NotificationHistoryStore history)
+{
+    internal Transition Observe(NotificationIdentity id, VideoState next) =>
+        history.Run(session => Observe(session, id, next));
+
+    // The caller supplies a bounded page. Cancellation or enumeration failure rolls back the whole page.
+    internal void ObservePage(IEnumerable<(NotificationIdentity Identity, VideoState State)> page) =>
+        history.Run(session =>
+        {
+            foreach (var (id, next) in page)
+                Observe(session, id, next);
+            return true;
+        });
+
+    private static Transition Observe(Session session, NotificationIdentity id, VideoState next)
+    {
+        var video = ResolveVideo(session, id);
+        var subject = id.Subject == id.Video ? video! : id.Subject;
+        var physical = subject.StartsWith("file:", StringComparison.Ordinal);
+        if (physical)
+        {
+            if (id.PreviousFile is { } previous && previous != subject)
+                session.Execute("DELETE FROM files WHERE file=@p0", previous);
+
+            if (next.State == Lifecycle.Removed)
+                session.Execute("DELETE FROM files WHERE file=@p0", subject);
+            else if (video is not null)
+                session.Execute("INSERT OR REPLACE INTO files VALUES(@p0,@p1)", subject, video);
+        }
+
+        VideoState? prior = null;
+        long generation = 0;
+        using (var command = session.Command("SELECT state,fingerprint,eligible,generation FROM observations WHERE subject=@p0", subject))
+        using (var reader = command.ExecuteReader())
+        {
+            if (reader.Read())
+            {
+                if (!Enum.TryParse<Lifecycle>(reader.GetString(0), out var state) || !Enum.IsDefined(state))
+                    throw new InvalidDataException();
+                prior = new(state, reader.IsDBNull(1) ? null : reader.GetString(1), reader.GetBoolean(2));
+                generation = reader.GetInt64(3);
+                // Changing a notification toggle cannot resurrect an already observed transition.
+                if (prior.State == next.State && prior.Fingerprint == next.Fingerprint)
+                    return new(subject, prior, prior, generation);
+            }
+        }
+
+        // File events have independent cooldowns within one physical lifetime.
+        var newGeneration = prior is null || !physical || prior.State == Lifecycle.Removed || next.State == Lifecycle.Removed;
+        if (newGeneration)
+            generation = checked(generation + 1);
+        session.Execute("""
+            INSERT INTO observations VALUES(@p0,@p1,@p2,@p3,@p4)
+            ON CONFLICT(subject) DO UPDATE SET state=excluded.state, fingerprint=excluded.fingerprint,
+                generation=excluded.generation, eligible=excluded.eligible
+            """, subject, next.State.ToString(), next.Fingerprint, generation, next.Eligible);
+        if (prior is not null && newGeneration)
+            session.Execute("DELETE FROM receipts WHERE subject=@p0", subject);
+        return new(subject, prior, next, generation);
+    }
+
+    private static string? ResolveVideo(Session session, NotificationIdentity id)
+    {
+        if (id.LocalVideo is not { } local || id.Video is not { } video)
+            return id.Video;
+
+        var known = session.Scalar("SELECT video FROM aliases WHERE local=@p0", local) as string;
+        if (local == video)
+            return known ?? local;
+        if (known == video)
+            return video;
+
+        // Only promote a provisional local key. Reusing the same local ID for
+        // different content must never transfer the old content's receipts.
+        if (known is null)
+        {
+            session.Execute("UPDATE OR IGNORE observations SET subject=@p1 WHERE subject=@p0", local, video);
+            // If both identities already existed, transfer only confirmations
+            // for the same transition. Never overwrite a more recent success.
+            if (session.Scalar("SELECT 1 FROM observations WHERE subject=@p0", local) is not null)
+            {
+                session.Execute("""
+                    INSERT INTO receipts(subject,generation,destination,thread,kind,sent,expires)
+                    SELECT target.subject,target.generation,r.destination,r.thread,r.kind,r.sent,r.expires
+                    FROM receipts r JOIN observations source ON source.subject=r.subject
+                    JOIN observations target ON target.subject=@p1
+                    WHERE source.subject=@p0 AND source.state=target.state
+                        AND source.fingerprint IS target.fingerprint AND source.generation=target.generation
+                    ON CONFLICT DO UPDATE SET sent=excluded.sent, expires=excluded.expires WHERE excluded.sent > receipts.sent
+                    """, local, video);
+                session.Execute("DELETE FROM observations WHERE subject=@p0", local);
+            }
+            session.Execute("UPDATE files SET video=@p1 WHERE video=@p0", local, video);
+        }
+        session.Execute("INSERT OR REPLACE INTO aliases VALUES(@p0,@p1)", local, video);
+        return video;
+    }
+}
