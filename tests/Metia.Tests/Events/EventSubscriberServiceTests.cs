@@ -41,6 +41,79 @@ public class EventSubscriberServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task AutomaticMatch_ExpiredAliasCannotSuppressReusedId()
+    {
+        var clock = new FakeTimeProvider();
+        var (_, events, _, http, logger, _, service) = CreateHarness(() => AllEventsEnabledConfig(), timeProvider: clock);
+        using var lifetime = service;
+        await service.StartAsync(default);
+        void Match(int id, string? hash)
+        {
+            var video = StubWith<IVideo>(new Dictionary<string, object?>
+            {
+                [nameof(IVideo.LocalID)] = id,
+                [nameof(IVideo.ED2K)] = hash,
+                [nameof(IVideo.Size)] = 123L,
+            });
+            events.Raise(nameof(IVideoReleaseService.SearchCompleted), CreateSearchCompletedArgs(video, true, false, true));
+        }
+
+        Match(1, "ABC");
+        clock.Advance(TimeSpan.FromMinutes(11));
+        Match(2, "ABC");
+        Match(1, null);
+        Match(0, null);
+        Match(0, null);
+        await service.StopAsync(default);
+        Assert.Equal(5, http.DeliveredLabels.Count);
+        Assert.Equal(2, logger.Entries.Count(x => x.Message.Contains("reason=missing identity")));
+    }
+
+    [Fact]
+    public async Task AutomaticMatch_AliasesDoNotReduceVideoCapacity()
+    {
+        var clock = new FakeTimeProvider();
+        var (_, events, _, _, logger, _, service) = CreateHarness(() => AllEventsEnabledConfig(), timeProvider: clock);
+        using var lifetime = service;
+        await service.StartAsync(default);
+        foreach (var id in Enumerable.Range(1, 2048).Append(1))
+        {
+            clock.Advance(TimeSpan.FromMilliseconds(1));
+            var video = StubWith<IVideo>(new Dictionary<string, object?>
+            {
+                [nameof(IVideo.LocalID)] = id,
+                [nameof(IVideo.ED2K)] = id.ToString("X32"),
+                [nameof(IVideo.Size)] = 123L,
+            });
+            events.Raise(nameof(IVideoReleaseService.SearchCompleted), CreateSearchCompletedArgs(video, true, false, true));
+        }
+        await service.StopAsync(default);
+        Assert.Single(logger.Entries, x => x.Message.Contains("reason=duplicate"));
+    }
+
+    [Fact]
+    public async Task AutomaticMatch_EnrichingLocalIdPreservesIdentityWithoutHidingReplacement()
+    {
+        var clock = new FakeTimeProvider();
+        var (_, events, _, http, logger, _, service) = CreateHarness(() => AllEventsEnabledConfig(), timeProvider: clock);
+        using var lifetime = service;
+        await service.StartAsync(default);
+        foreach (var hash in new string?[] { null, "ABC", "DEF" })
+        {
+            var video = StubWith<IVideo>(new Dictionary<string, object?>
+            {
+                [nameof(IVideo.LocalID)] = 42,
+                [nameof(IVideo.ED2K)] = hash,
+                [nameof(IVideo.Size)] = 123L,
+            });
+            events.Raise(nameof(IVideoReleaseService.SearchCompleted), CreateSearchCompletedArgs(video, true, false, true));
+        }
+        await service.StopAsync(default);
+        Assert.Equal(2, http.DeliveredLabels.Count);
+        Assert.Single(logger.Entries, x => x.Message.Contains("reason=duplicate"));
+    }
+
+    [Fact]
     public async Task RepeatedFailure_TracksOutcome()
     {
         var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 13, 20, 17, 0, TimeSpan.Zero));

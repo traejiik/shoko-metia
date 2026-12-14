@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Threading.Channels;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -13,6 +12,7 @@ using Shoko.Abstractions.Video.Services;
 using Metia.Configuration;
 using Metia.Discord;
 using Metia.Templates;
+using Metia.Notifications;
 
 namespace Metia.Services;
 
@@ -106,11 +106,8 @@ public sealed class EventSubscriberService : BackgroundService
                 _configurationProvider.Load().InstanceName),
             _timeProvider,
             logger);
-        _recentMatchedVideos = new RecentEventDeduplicator(_timeProvider, RecentImportWindow, StringComparer.Ordinal);
-        _recentDetectedFiles = new RecentEventDeduplicator(
-            _timeProvider,
-            RecentImportWindow,
-            OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        _recentMatchedVideos = new RecentEventDeduplicator(_timeProvider, RecentImportWindow);
+        _recentDetectedFiles = new RecentEventDeduplicator(_timeProvider, RecentImportWindow);
     }
 
     /// <inheritdoc />
@@ -217,7 +214,7 @@ public sealed class EventSubscriberService : BackgroundService
         var operation = Guid.NewGuid();
         try
         {
-            var trace = Receive(eventName, e, operation);
+            var trace = Receive(eventName, e, operation, out var identity);
             if (!TryLoadEnabledConfig(
                     trace, e,
                     c => c.ReleaseSaved,
@@ -234,8 +231,8 @@ public sealed class EventSubscriberService : BackgroundService
             }
 
             if (deduplicateByVideo
-                && ResolveVideoDedupKey(e.Video) is { } videoDedupKey
-                && !_recentMatchedVideos.TryMarkSeen(videoDedupKey))
+                && identity is not null
+                && !_recentMatchedVideos.TryMarkSeen(identity))
             {
                 Filter(trace, "duplicate");
                 return;
@@ -340,7 +337,6 @@ public sealed class EventSubscriberService : BackgroundService
             c => c.VideoFileDetected,
             (args, config) => DiscordEmbedFormatter.FormatVideoFileDetected(args, config.InstanceName),
             describeForBatch: args => (Path.GetFileName(args.RelativePath), 0L),
-            resolveDedupKey: ResolveDetectedFileDedupKey,
             deduplicator: _recentDetectedFiles);
 
     private void OnVideoFileHashed(object? sender, VideoFileHashedEventArgs e) =>
@@ -414,19 +410,18 @@ public sealed class EventSubscriberService : BackgroundService
         Func<TArgs, bool>? shouldHandle = null,
         Func<TArgs, (string? FileName, long FileSizeBytes)>? describeForBatch = null,
         Func<TArgs, string>? resolveBatchKey = null,
-        Func<TArgs, string?>? resolveDedupKey = null,
         RecentEventDeduplicator? deduplicator = null) where TArgs : EventArgs
     {
         var operation = Guid.NewGuid();
         try
         {
-            var trace = Receive(eventName, e, operation);
+            var trace = Receive(eventName, e, operation, out var identity);
             if (!TryLoadEnabledConfig(trace, e, isEnabled, out var config, shouldHandle))
                 return;
 
             if (deduplicator is not null
-                && resolveDedupKey?.Invoke(e!) is { } dedupKey
-                && !deduplicator.TryMarkSeen(dedupKey))
+                && identity is not null
+                && !deduplicator.TryMarkSeen(identity))
             {
                 Filter(trace, "duplicate");
                 return;
@@ -452,7 +447,7 @@ public sealed class EventSubscriberService : BackgroundService
     private static (string? FileName, long FileSizeBytes) DescribeFileEvent(VideoFileEventArgs e) =>
         (DiscordEmbedFormatter.ResolveFileName(e.File, e.Video, e.RelativePath), TokenMapBuilder.ResolveFileSize(e.File, e.Video));
 
-    private NotificationTrace Receive(string eventName, EventArgs? args, Guid operation)
+    private NotificationTrace Receive(string eventName, EventArgs? args, Guid operation, out NotificationIdentity? identity)
     {
         var kind = args switch
         {
@@ -460,17 +455,10 @@ public sealed class EventSubscriberService : BackgroundService
             VideoReleaseSavedEventArgs => "Matched",
             _ => eventName,
         };
-        string? key = args switch
-        {
-            VideoReleaseSearchCompletedEventArgs search => ResolveVideoDedupKey(search.Video),
-            VideoReleaseSavedEventArgs saved => ResolveVideoDedupKey(saved.Video),
-            VideoReleaseDeletedEventArgs deleted => ResolveVideoDedupKey(deleted.Video),
-            VideoFileDetectedEventArgs file => ResolveDetectedFileDedupKey(file),
-            VideoFileEventArgs file => ResolveVideoDedupKey(file.Video),
-            SeriesInfoUpdatedEventArgs { SeriesInfo: IShokoSeries series } => $"series:{series.LocalID}",
-            _ => null,
-        };
-        var trace = NotificationTrace.Create(kind, key, operation);
+        identity = NotificationIdentity.Resolve(args);
+        if (identity is null)
+            _logger.LogDebug("Metia cannot deduplicate {Kind} operation={Operation} reason=missing identity", kind, operation);
+        var trace = NotificationTrace.Create(kind, identity?.Subject, operation);
         _logger.LogDebug("Metia received {Kind} source={Source} operation={Operation} subject={Subject}",
             kind, eventName, operation, trace.Subject);
         return trace;
@@ -539,31 +527,6 @@ public sealed class EventSubscriberService : BackgroundService
         }
     }
 
-    private static string? ResolveVideoDedupKey(IVideo? video)
-    {
-        if (video is null)
-            return null;
-
-        if (!string.IsNullOrWhiteSpace(video.ED2K) && video.Size > 0)
-            return $"ed2k:{video.ED2K.Trim().ToUpperInvariant()}:{video.Size.ToString(CultureInfo.InvariantCulture)}";
-
-        if (video.LocalID > 0)
-            return $"id:{video.LocalID.ToString(CultureInfo.InvariantCulture)}";
-
-        return null;
-    }
-
-    private static string? ResolveDetectedFileDedupKey(VideoFileDetectedEventArgs args)
-    {
-        if (!string.IsNullOrWhiteSpace(args.RelativePath))
-            return $"{(args.ManagedFolder?.ID ?? 0).ToString(CultureInfo.InvariantCulture)}:{args.RelativePath.Trim().Replace('\\', '/')}";
-
-        if (!string.IsNullOrWhiteSpace(args.Path))
-            return args.Path.Trim();
-
-        return null;
-    }
-
     private void ReportDroppedNotifications()
     {
         var dropped = Interlocked.Exchange(ref _droppedNotifications, 0);
@@ -577,68 +540,48 @@ public sealed class EventSubscriberService : BackgroundService
     private sealed class RecentEventDeduplicator(
         TimeProvider timeProvider,
         TimeSpan ttl,
-        StringComparer comparer,
         int maxEntries = 2048)
     {
-        private const int PruneThreshold = 64;
         private readonly object _sync = new();
-        private readonly Dictionary<string, DateTimeOffset> _entries = new(comparer);
+        private readonly Dictionary<string, DateTimeOffset> _entries = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, DateTimeOffset> _aliases = new(StringComparer.Ordinal);
 
-        public bool TryMarkSeen(string key)
+        public bool TryMarkSeen(NotificationIdentity identity)
         {
-            ArgumentException.ThrowIfNullOrWhiteSpace(key);
             var now = timeProvider.GetUtcNow();
-
+            var key = identity.Subject;
             lock (_sync)
             {
-                if (_entries.TryGetValue(key, out var existingExpiry) && existingExpiry > now)
+                var local = identity.LocalVideo;
+                if (local == key && _aliases.GetValueOrDefault(key) > now)
                     return false;
 
-                if (_entries.Count >= PruneThreshold)
-                    PruneExpiredLocked(now);
+                if (local is not null && local != key)
+                {
+                    // Promote a local-only observation once. An alias never
+                    // suppresses a different hash at the same local ID.
+                    if (_entries.Remove(local, out var expiry) && expiry > _entries.GetValueOrDefault(key))
+                        _entries[key] = expiry;
 
-                if (!_entries.ContainsKey(key) && _entries.Count >= maxEntries)
-                    EvictEarliestLocked();
+                    // Aliases expire independently so another video observing
+                    // the same hash later cannot revive a stale local ID.
+                    var until = _entries.GetValueOrDefault(key);
+                    Store(_aliases, local, until > now ? until : now + ttl);
+                }
 
-                _entries[key] = now + ttl;
+                if (_entries.GetValueOrDefault(key) > now)
+                    return false;
+
+                Store(_entries, key, now + ttl);
                 return true;
             }
         }
 
-        private void PruneExpiredLocked(DateTimeOffset now)
+        private void Store(Dictionary<string, DateTimeOffset> cache, string key, DateTimeOffset expiry)
         {
-            List<string>? expired = null;
-            foreach (var (entryKey, expiresAt) in _entries)
-            {
-                if (expiresAt <= now)
-                {
-                    expired ??= [];
-                    expired.Add(entryKey);
-                }
-            }
-
-            if (expired is null)
-                return;
-
-            foreach (var entryKey in expired)
-                _entries.Remove(entryKey);
-        }
-
-        private void EvictEarliestLocked()
-        {
-            string? earliestKey = null;
-            var earliestExpiry = DateTimeOffset.MaxValue;
-            foreach (var (entryKey, expiresAt) in _entries)
-            {
-                if (expiresAt < earliestExpiry)
-                {
-                    earliestExpiry = expiresAt;
-                    earliestKey = entryKey;
-                }
-            }
-
-            if (earliestKey is not null)
-                _entries.Remove(earliestKey);
+            if (cache.Count >= maxEntries && !cache.ContainsKey(key))
+                cache.Remove(cache.MinBy(entry => entry.Value).Key);
+            cache[key] = expiry;
         }
     }
 }
