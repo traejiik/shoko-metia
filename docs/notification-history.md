@@ -11,7 +11,7 @@ Shoko's `GetAllVideos()` returns a complete collection. Metia sorts it by local 
 - Existing matches and unresolved videos start silently. Repeated observations of those states remain ineligible.
 - A video imported after the installation boundary or verified as new by Shoko's hash event can notify. Detection alone does not establish a new video.
 - When import time is missing and no earlier state is known, Metia records the first observation silently. It cannot infer an earlier failure it never observed.
-- A known unmatched video can transition to matched. The existing ten-minute match filter still applies to delivery until the lifecycle policy phase.
+- A known unmatched video can transition to matched. The default match policy allows a known resolution at any age. The ten-minute cutoff is available in Legacy mode.
 - If the history database is unavailable, Metia protects against bulk notifications by withholding match and failed-match cards. Check Shoko logs for `Metia history unavailable` and restore access before restarting.
 
 ## Single notification delivery
@@ -23,7 +23,7 @@ A successful HTTP response confirms delivery. File cooldowns begin at confirmati
 - Network failures and server errors allow two retries after 5 and 30 seconds. Rate limits use Discord's retry delay capped at 60 seconds. A shared limit allows at most four requests including the original and any attachment-free fallback.
 - Payload rejection can trigger one JSON fallback. Unauthorized, forbidden and missing webhooks stop immediately. The settings test action keeps its own timeout and skips transient retries.
 - The worker can park up to eight delayed requests before applying backpressure. Obsolete generations, already confirmed aliases and changed webhook URLs stop retries.
-- Summary batches still use their earlier grouping and suppression rules. Member-level confirmation is reserved for the batching phase.
+- Each accepted summary confirms its current members. If a member becomes obsolete before a retry, Metia rebuilds the summary within the original request budget.
 
 ## Consistency
 
@@ -47,7 +47,7 @@ dotnet test tests/Metia.Tests -c Release --filter SyntheticLibrary_PersistsForty
 
 ## Baseline verification on 2026-12-14
 
-On Shoko Server 6.0.1, the initial scan recorded three unmatched videos with eligibility disabled. The same epoch and three rows survived a restart with no second scan logged. SQLite integrity checks passed and there were no receipts. Receipt-based delivery tracking is a later phase.
+On Shoko Server 6.0.1, the initial scan recorded three unmatched videos with eligibility disabled. The same epoch and three rows survived a restart with no second scan logged. SQLite integrity checks passed and there were no receipts. This baseline check ran before receipt-based delivery tracking was enabled.
 
 The synthetic baseline test seeded 40,000 videos in 2,395 ms in one local release run. Replaying all 40,000 unchanged states produced zero eligible transitions. This uses synthetic Shoko objects and local SQLite, so it excludes server-side library lookup costs. A separate event subscriber test used a recording HTTP handler to verify silence for existing videos and one post for a new import. No live Discord webhook was used.
 
