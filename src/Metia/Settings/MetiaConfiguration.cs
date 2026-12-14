@@ -65,6 +65,9 @@ public class MetiaConfiguration : IPluginConfiguration, IConfigurationWithMigrat
     /// </summary>
     public BatchingConfiguration Batching { get; set; } = new();
 
+    /// <summary>Lifecycle, duplicate prevention, and history settings.</summary>
+    public NotificationOptions NotificationBehaviour { get; set; } = new();
+
     /// <summary>
     /// Moves the flat <c>Notify*</c> and <c>Batching*</c> keys, written while the settings were edited through the
     /// plugin catalog gear, back into <see cref="EnabledEvents"/> and <see cref="Batching"/>.
@@ -163,6 +166,9 @@ public class MetiaConfiguration : IPluginConfiguration, IConfigurationWithMigrat
                     ["The minimum batch size must be between 2 and 50."];
             }
         }
+
+        foreach (var (key, messages) in (config.NotificationBehaviour ?? new()).Validate())
+            errors[$"{nameof(NotificationBehaviour)}.{key}"] = messages;
 
         return errors;
     }

@@ -132,6 +132,80 @@
         </div>
       </section>
 
+      <section id="behaviour-section" class="metia-panel" aria-labelledby="behaviour-title">
+        <h2 id="behaviour-title">Notification Behaviour</h2>
+        <div class="metia-field">
+          <label for="behaviour-policy">Match policy</label>
+          <select id="behaviour-policy" class="metia-input">
+            <option value="NewImportsAndResolved">New imports and resolved matches</option>
+            <option value="NewImportsOnly">New imports only</option>
+            <option value="AllChanges">All new and changed mappings</option>
+            <option value="LegacyAgeFilter">Legacy age filter</option>
+          </select>
+        </div>
+
+        <div id="behaviour-legacy-field" class="metia-field hidden">
+          <label for="behaviour-legacy">Legacy window (minutes)</label>
+          <input id="behaviour-legacy" class="metia-input" type="number" min="1" max="1440" step="1">
+        </div>
+        <label id="behaviour-corrections-field" class="metia-toggle">
+          <span>Notify on mapping corrections</span>
+          <input id="behaviour-corrections" class="metia-switch" type="checkbox" role="switch">
+        </label>
+        <p id="behaviour-corrections-effective" class="metia-help hidden"></p>
+
+        <label class="metia-toggle">
+          <span>Protect the existing library<span class="metia-help">Keep the first scan of pre-existing videos silent.</span></span>
+          <input id="behaviour-protect" class="metia-switch" type="checkbox" role="switch">
+        </label>
+        <p id="behaviour-protect-warning" class="metia-help hidden">Turning protection off can send alerts for older files that Metia has never seen.</p>
+        <label class="metia-toggle">
+          <span>Notify on reimports</span>
+          <input id="behaviour-reimports" class="metia-switch" type="checkbox" role="switch">
+        </label>
+        <label class="metia-toggle">
+          <span>Prevent duplicate notifications</span>
+          <input id="behaviour-dedup" class="metia-switch" type="checkbox" role="switch">
+        </label>
+        <div id="behaviour-cooldown-field" class="metia-field">
+          <label for="behaviour-cooldown">File cooldown (minutes)</label>
+          <input id="behaviour-cooldown" class="metia-input" type="number" min="1" max="1440" step="1">
+        </div>
+        <div id="behaviour-reminder-field" class="metia-field">
+          <label for="behaviour-reminder">Unresolved reminders</label>
+          <p class="metia-help">A reminder can be sent on the next failed search after this interval.</p>
+          <select id="behaviour-reminder" class="metia-input">
+            <option value="0">Never</option>
+            <option value="6">After 6 hours</option>
+            <option value="12">After 12 hours</option>
+            <option value="24">After 24 hours</option>
+            <option value="168">After 7 days</option>
+          </select>
+        </div>
+        <label class="metia-toggle">
+          <span>Remember history across restarts<span class="metia-help">Changing this setting takes effect after a Shoko restart.</span></span>
+          <input id="behaviour-remember" class="metia-switch" type="checkbox" role="switch">
+        </label>
+        <div class="metia-behaviour-actions">
+          <button id="behaviour-discard" type="button" class="metia-button" disabled>Discard Behaviour Changes</button>
+          <button id="behaviour-save" type="button" class="metia-button metia-button-primary" disabled>Save Notification Behaviour</button>
+        </div>
+
+        <div class="metia-detail">
+          <h3>Notification History</h3>
+          <div class="metia-behaviour-actions">
+            <button id="history-clear-delivery" type="button" class="metia-button">Clear Delivery History</button>
+            <button id="history-rebuild" type="button" class="metia-button">Rebuild Library Baseline</button>
+            <button id="history-reset" type="button" class="metia-button">Reset Notification History</button>
+          </div>
+          <div id="history-confirm-box" class="metia-save-bar confirm-bar hidden" role="region" aria-label="Confirm history action">
+            <p id="history-confirm-message"></p>
+            <button id="history-cancel" type="button" class="metia-button">Cancel</button>
+            <button id="history-confirm" type="button" class="metia-button metia-button-primary">Confirm</button>
+          </div>
+        </div>
+      </section>
+
       <!-- Shown only while there are unsaved settings. -->
       <div id="settings-save-bar" class="metia-save-bar hidden">
         <p>You have unsaved settings.</p>

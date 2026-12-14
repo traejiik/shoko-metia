@@ -1,4 +1,5 @@
 using Metia.Discord;
+using Metia.Notifications;
 
 namespace Metia.Templates;
 
@@ -15,6 +16,9 @@ public sealed record FileEventBatchItem(
     long FileSizeBytes,
     NotificationEnvelope SingleEnvelope) : IBatchItem
 {
+    internal Reservation? Owner { get; init; }
+    Reservation? IBatchItem.Owner => Owner;
+
     /// <inheritdoc />
     public string BatchKey => EventName;
 }

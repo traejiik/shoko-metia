@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Metia.Notifications;
+using Metia.Configuration;
 using Shoko.Abstractions.Core.Services;
 using Shoko.Abstractions.Video;
 using Shoko.Abstractions.Video.Events;
@@ -41,13 +42,72 @@ public sealed class LibraryBaselineService
         }
     }
 
+    private readonly object _deliverySync = new();
+    private readonly SemaphoreSlim _maintenance = new(1, 1);
+    private TaskCompletionSource? _drained;
+    private int _activeDeliveries;
+
+    internal bool MaintenanceActive
+    {
+        get { lock (_deliverySync) return _drained is not null; }
+    }
+
+    internal bool BeginDelivery()
+    {
+        lock (_deliverySync)
+        {
+            if (_drained is not null)
+                return false;
+            _activeDeliveries++;
+            return true;
+        }
+    }
+
+    internal void EndDelivery()
+    {
+        lock (_deliverySync)
+        {
+            if (--_activeDeliveries == 0)
+                _drained?.TrySetResult();
+        }
+    }
+
+    internal async Task MaintainAsync(string action, CancellationToken token)
+    {
+        await _maintenance.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            Task drained;
+            lock (_deliverySync)
+            {
+                _drained = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                if (_activeDeliveries == 0)
+                    _drained.SetResult();
+                drained = _drained.Task;
+            }
+            await drained.WaitAsync(token).ConfigureAwait(false);
+            if (!_history.IsAvailable)
+                throw new InvalidOperationException("Notification history is unavailable.");
+            if (action == "clear-delivery")
+                _history.Run(s => s.Execute("DELETE FROM pending; DELETE FROM receipts"));
+            else
+                await ScanAsync(true, token, reset: action == "reset").ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (_deliverySync)
+                _drained = null;
+            _maintenance.Release();
+        }
+    }
+
     internal bool IsComplete => _history.IsAvailable && _history.Run(s =>
         s.Scalar("SELECT value FROM metadata WHERE name='complete'") is 1L, false);
 
     internal Task InitializeAsync(CancellationToken token) => ScanAsync(false, token);
     internal Task RebuildAsync(CancellationToken token) => ScanAsync(true, token);
 
-    private async Task ScanAsync(bool rebuild, CancellationToken token)
+    private async Task ScanAsync(bool rebuild, CancellationToken token, bool reset = false)
     {
         await _scan.WaitAsync(token).ConfigureAwait(false);
         try
@@ -57,8 +117,11 @@ public sealed class LibraryBaselineService
 
             var (cursor, boundary) = _history.Run(s =>
             {
+                if (reset)
+                    NotificationHistoryStore.Reset(s, _clock.GetUtcNow());
                 if (rebuild)
                 {
+                    s.Execute("DELETE FROM pending");
                     s.Execute("DELETE FROM metadata WHERE name IN ('cursor','complete') OR name GLOB 'refresh:*'");
                     s.Execute("INSERT OR REPLACE INTO metadata VALUES('rebuild',@p0)", _clock.GetUtcNow().ToUnixTimeMilliseconds());
                     s.Execute("""
@@ -143,7 +206,10 @@ public sealed class LibraryBaselineService
     // notification toggle is off, without making those cards eligible later.
     internal NotificationHistoryStore History => _history;
 
-    internal bool Allows(EventArgs args, bool enabled, out Transition? transition)
+    internal bool Allows(EventArgs args, bool enabled, out Transition? transition) =>
+        Allows(args, enabled, new NotificationOptions(), out transition);
+
+    internal bool Allows(EventArgs args, bool enabled, NotificationOptions options, out Transition? transition)
     {
         transition = null;
         if (args is VideoFileHashedEventArgs { IsNewVideo: true } file && _history.IsAvailable)
@@ -156,20 +222,30 @@ public sealed class LibraryBaselineService
 
         var video = args is VideoReleaseSavedEventArgs match ? match.Video : ((VideoReleaseSearchCompletedEventArgs)args).Video;
         if (NotificationIdentity.Resolve(video) is null)
-            return video?.ImportedAt > _installed.UtcDateTime;
+            return (!options.ProtectExistingLibrary || video?.ImportedAt > _installed.UtcDateTime)
+                && (args is not VideoReleaseSavedEventArgs || NotificationPolicy.AllowsMatch(null, options, video?.ImportedAt, _clock.GetUtcNow()));
 
         var state = args is VideoReleaseSavedEventArgs saved
             ? new VideoState(Lifecycle.Matched, Fingerprint(saved.ReleaseInfo), enabled)
             : new VideoState(Lifecycle.Unmatched, Eligible: enabled);
-        transition = Observe(video, state);
+        transition = Observe(video, state, options.ProtectExistingLibrary, state.State == Lifecycle.Matched
+            ? previous => NotificationPolicy.AllowsMatch(previous, options, video.ImportedAt, _clock.GetUtcNow())
+            : null);
         return transition.Current.Eligible;
     }
 
-    internal Transition Observe(IVideo video, VideoState next)
+    internal Transition Observe(IVideo video, VideoState next, bool protectExisting = true, Func<VideoState?, bool>? allows = null)
     {
         var id = NotificationIdentity.Resolve(video) ?? throw new ArgumentException("Video identity required.");
-        var protect = video.ImportedAt is not { } imported || imported <= _installed.UtcDateTime;
-        return _history.Run(s => VideoLifecycleTracker.Observe(s, id, next, protect));
+        return _history.Run(s =>
+        {
+            var epoch = s.Scalar("SELECT value FROM metadata WHERE name='epoch'") is long ms
+                ? DateTimeOffset.FromUnixTimeMilliseconds(ms) : _installed;
+            var protect = video.ImportedAt is not { } imported || imported <= epoch.UtcDateTime;
+            var rebuilding = s.Scalar("SELECT value FROM metadata WHERE name='rebuild'") is long;
+            var sessionStarting = _history.IsSessionOnly && s.Scalar("SELECT value FROM metadata WHERE name='complete'") is not 1L;
+            return VideoLifecycleTracker.Observe(s, id, next, (protectExisting || rebuilding || sessionStarting) && protect, allows: allows);
+        });
     }
 
     internal void RecordNewVideo(IVideo video)

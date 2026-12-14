@@ -97,7 +97,7 @@ public sealed class EventSubscriberService : BackgroundService
             _owners = new NotificationDeduplicator(baseline.History, _timeProvider, logger);
             _tracker = new VideoLifecycleTracker(baseline.History);
         }
-        _dispatcher = new NotificationDispatcher(discordWebhookClient, configurationProvider, _owners, logger);
+        _dispatcher = new NotificationDispatcher(discordWebhookClient, configurationProvider, _owners, logger, baseline);
         _channel = Channel.CreateBounded<DeliveryWork>(
             new BoundedChannelOptions(ChannelCapacity)
             {
@@ -108,6 +108,8 @@ public sealed class EventSubscriberService : BackgroundService
         _episodeBatcher = new NotificationBatcher<EpisodeBatchItem>(
             Queue,
             FormatBatchedEnvelope,
+            _dispatcher.Release,
+            IsCurrent,
             _timeProvider,
             logger);
         _fileBatcher = new NotificationBatcher<FileEventBatchItem>(
@@ -116,6 +118,8 @@ public sealed class EventSubscriberService : BackgroundService
                 items[0].EventName,
                 items,
                 _configurationProvider.Load().InstanceName),
+            _dispatcher.Release,
+            IsCurrent,
             _timeProvider,
             logger);
         _recentMatchedVideos = new RecentEventDeduplicator(_timeProvider, RecentImportWindow);
@@ -207,7 +211,8 @@ public sealed class EventSubscriberService : BackgroundService
         finally
         {
             while (_channel.Reader.TryRead(out var pending))
-                _dispatcher.Release(pending.Owner);
+                foreach (var owner in pending.Members)
+                    _dispatcher.Release(owner);
             await Task.WhenAll(delayed).ConfigureAwait(false);
             ReportDroppedNotifications();
         }
@@ -242,7 +247,7 @@ public sealed class EventSubscriberService : BackgroundService
                 return;
             }
 
-            if (!IsRecentImport(e.Video))
+            if (_baseline is null && !IsRecentImport(e.Video))
             {
                 Filter(trace, "outside import window");
                 return;
@@ -250,7 +255,7 @@ public sealed class EventSubscriberService : BackgroundService
 
             var series = e.Video?.Series?.FirstOrDefault();
             var batch = config.Batching is { Enabled: true } && series is { LocalID: > 0 } && series.Type != AnimeType.Movie;
-            if (!batch && _owners is not null)
+            if (_owners is not null)
             {
                 if (!Reserve(config, identity, trace, transition, out owner))
                     return;
@@ -293,7 +298,7 @@ public sealed class EventSubscriberService : BackgroundService
                     series.PrimaryImage,
                     series.BackdropImage,
                     singleEnvelope,
-                    e.Video?.LocalID ?? 0);
+                    e.Video?.LocalID ?? 0) { Owner = owner };
 
                 _episodeBatcher.Add(item, batchSettings);
                 return;
@@ -391,7 +396,8 @@ public sealed class EventSubscriberService : BackgroundService
             describeForBatch: DescribeFileEvent,
             resolveBatchKey: _ => keptCopy.Value is null
                 ? nameof(IVideoService.VideoFileDeleted)
-                : DiscordEmbedFormatter.DuplicateFileRemovedEventName);
+                : DiscordEmbedFormatter.DuplicateFileRemovedEventName,
+            isFinalRemoval: () => keptCopy.Value is null);
     }
 
     private void OnSeriesAdded(object? sender, SeriesInfoUpdatedEventArgs e) =>
@@ -433,18 +439,18 @@ public sealed class EventSubscriberService : BackgroundService
         Func<TArgs, bool>? shouldHandle = null,
         Func<TArgs, (string? FileName, long FileSizeBytes)>? describeForBatch = null,
         Func<TArgs, string>? resolveBatchKey = null,
-        RecentEventDeduplicator? deduplicator = null) where TArgs : EventArgs
+        RecentEventDeduplicator? deduplicator = null,
+        Func<bool>? isFinalRemoval = null) where TArgs : EventArgs
     {
         var operation = Guid.NewGuid();
         Reservation? owner = null;
         try
         {
             var trace = Receive(eventName, e, operation, out var identity);
-            if (!TryLoadEnabledConfig(trace, identity, e, isEnabled, out var config, out var transition, shouldHandle))
+            if (!TryLoadEnabledConfig(trace, identity, e, isEnabled, out var config, out var transition, shouldHandle, isFinalRemoval))
                 return;
 
-            var batch = describeForBatch is not null && config.Batching is { Enabled: true };
-            if (!batch && _owners is not null)
+            if (_owners is not null)
             {
                 if (!Reserve(config, identity, trace, transition, out owner))
                     return;
@@ -462,7 +468,7 @@ public sealed class EventSubscriberService : BackgroundService
             {
                 var (fileName, fileSizeBytes) = describeForBatch(e!);
                 var batchKey = resolveBatchKey?.Invoke(e!) ?? eventName;
-                _fileBatcher.Add(new FileEventBatchItem(batchKey, fileName, fileSizeBytes, envelope), batchSettings);
+                _fileBatcher.Add(new FileEventBatchItem(batchKey, fileName, fileSizeBytes, envelope) { Owner = owner }, batchSettings);
                 return;
             }
 
@@ -513,23 +519,31 @@ public sealed class EventSubscriberService : BackgroundService
         if (key is null)
             return true;
 
-        owner = _owners!.TryReserve(key, key.Subject.StartsWith("file:", StringComparison.Ordinal) ? RecentImportWindow : null);
+        var options = config.NotificationBehaviour ?? new();
+        owner = _owners!.TryReserve(key, NotificationPolicy.RepeatInterval(key.Subject, trace.Kind, options),
+            !options.PreventDuplicates && trace.Kind != "Matched");
         if (owner is not null)
             return true;
         Filter(trace, "duplicate or obsolete");
         return false;
     }
 
-    private void Queue(NotificationEnvelope envelope) => Queue(envelope, null);
+    private bool IsCurrent(Reservation owner) =>
+        _dispatcher.IsCurrent(owner, _configurationProvider.Load().DiscordWebhookUrl);
 
-    private void Queue(NotificationEnvelope envelope, Reservation? owner)
+    private void Queue(NotificationEnvelope envelope, Reservation? owner) =>
+        Queue(new DeliveryWork(envelope, owner is null ? [] : [owner]));
+
+    private void Queue(DeliveryWork work)
     {
-        // TryWrite never waits. Wait mode makes a full queue return false instead of reporting a dropped write as accepted.
-        if (_channel.Writer.TryWrite(new DeliveryWork(envelope, owner)))
+        var envelope = work.Envelope;
+        // Wait mode makes a full queue reject writes instead of silently dropping them.
+        if (_channel.Writer.TryWrite(work))
             _logger.LogDebug("Metia queued {Kind} operation={Operation}", envelope.Trace.Kind, envelope.Trace.Operation);
         else
         {
-            _dispatcher.Release(owner);
+            foreach (var owner in work.Members)
+                _dispatcher.Release(owner);
             OnNotificationDropped(envelope);
         }
     }
@@ -539,7 +553,7 @@ public sealed class EventSubscriberService : BackgroundService
         TArgs? e,
         Func<MetiaConfiguration.EnabledEventsConfiguration, bool> isEnabled,
         out MetiaConfiguration config, out Transition? transition,
-        Func<TArgs, bool>? shouldHandle = null) where TArgs : EventArgs
+        Func<TArgs, bool>? shouldHandle = null, Func<bool>? isFinalRemoval = null) where TArgs : EventArgs
     {
         transition = null;
         ArgumentNullException.ThrowIfNull(e);
@@ -562,9 +576,9 @@ public sealed class EventSubscriberService : BackgroundService
 
         config = _configurationProvider.Load();
         var enabled = config.EnabledEvents is { } events && isEnabled(events);
-        if (_baseline is not null && !_baseline.Allows(e, enabled && !string.IsNullOrWhiteSpace(config.DiscordWebhookUrl), out transition))
+        if (_baseline is not null && !_baseline.Allows(e, enabled && !string.IsNullOrWhiteSpace(config.DiscordWebhookUrl), config.NotificationBehaviour ?? new(), out transition))
         {
-            Filter(trace, "existing library");
+            Filter(trace, "not eligible under lifecycle policy");
             return false;
         }
 
@@ -581,12 +595,19 @@ public sealed class EventSubscriberService : BackgroundService
                 nameof(IMetadataService.SeriesRemoved) => Lifecycle.SeriesRemoved,
                 _ => throw new InvalidOperationException("Unknown notification event."),
             };
-            transition = _tracker.Observe(identity, new VideoState(stage, Eligible: enabled && !string.IsNullOrWhiteSpace(config.DiscordWebhookUrl)));
+            transition = _tracker.Observe(identity, new VideoState(stage, Eligible: enabled && !string.IsNullOrWhiteSpace(config.DiscordWebhookUrl)),
+                isFinalRemoval?.Invoke() == true);
         }
 
         if (string.IsNullOrWhiteSpace(config.DiscordWebhookUrl))
         {
             Filter(trace, "missing webhook");
+            return false;
+        }
+
+        if (_baseline?.MaintenanceActive == true)
+        {
+            Filter(trace, "history maintenance");
             return false;
         }
 

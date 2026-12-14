@@ -1,4 +1,5 @@
 using Metia.Discord;
+using Metia.Notifications;
 
 namespace Metia.Templates;
 
@@ -11,6 +12,8 @@ public interface IBatchItem
     /// Gets the key items are grouped by; items sharing a key are debounced into one batch (ordinal comparison).
     /// </summary>
     string BatchKey { get; }
+
+    internal Reservation? Owner => null;
 
     /// <summary>
     /// Gets the pre-built individual envelope emitted when the batch stays below the minimum batch size.

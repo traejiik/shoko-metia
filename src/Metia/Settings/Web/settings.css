@@ -412,3 +412,10 @@ a.dc-embed-title { color: var(--dc-link); }
 }
 
 .dc-footer-separator { color: var(--dc-muted); }
+
+.metia-behaviour-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-block: 0.75rem;
+}

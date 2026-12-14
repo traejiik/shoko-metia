@@ -2,6 +2,7 @@ using System.Globalization;
 using Shoko.Abstractions.Metadata.Enums;
 using Shoko.Abstractions.Metadata.Image;
 using Metia.Discord;
+using Metia.Notifications;
 
 namespace Metia.Templates;
 
@@ -30,6 +31,9 @@ public sealed record EpisodeBatchItem(
     NotificationEnvelope SingleEnvelope,
     int VideoId = 0) : IBatchItem
 {
+    internal Reservation? Owner { get; init; }
+    Reservation? IBatchItem.Owner => Owner;
+
     /// <inheritdoc />
     public string BatchKey => SeriesId.ToString(CultureInfo.InvariantCulture);
 }

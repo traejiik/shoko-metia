@@ -3,14 +3,20 @@ using Session = Metia.History.NotificationHistoryStore.Session;
 
 namespace Metia.History;
 
-internal enum Lifecycle { Detected, Hashed, Relocated, Matched, Unmatched, ReleaseDeleted, Removed, SeriesAdded, SeriesRemoved }
+internal enum Lifecycle { Detected, Hashed, Reimported, Relocated, Matched, Unmatched, ReleaseDeleted, Removed, SeriesAdded, SeriesRemoved }
 internal sealed record VideoState(Lifecycle State, string? Fingerprint = null, bool Eligible = true);
 internal sealed record Transition(string Subject, VideoState? Previous, VideoState Current, long Generation);
 
 internal sealed class VideoLifecycleTracker(NotificationHistoryStore history)
 {
-    internal Transition Observe(NotificationIdentity id, VideoState next) =>
-        history.Run(session => Observe(session, id, next));
+    internal Transition Observe(NotificationIdentity id, VideoState next, bool finalRemoval = false) =>
+        history.Run(session =>
+        {
+            var result = Observe(session, id, next);
+            if (finalRemoval && id.Video is { } video)
+                Observe(session, new NotificationIdentity(video, video, id.LocalVideo), new(Lifecycle.Removed));
+            return result;
+        });
 
     // The caller supplies a bounded page. Cancellation or enumeration failure rolls back the whole page.
     internal void ObservePage(IEnumerable<(NotificationIdentity Identity, VideoState State)> page) =>
@@ -22,7 +28,7 @@ internal sealed class VideoLifecycleTracker(NotificationHistoryStore history)
         });
 
     internal static Transition Observe(Session session, NotificationIdentity id, VideoState next,
-        bool protectFirst = false, bool verifiedImport = false)
+        bool protectFirst = false, bool verifiedImport = false, Func<VideoState?, bool>? allows = null)
     {
         var video = ResolveVideo(session, id);
         var subject = id.Subject == id.Video ? video! : id.Subject;
@@ -57,6 +63,9 @@ internal sealed class VideoLifecycleTracker(NotificationHistoryStore history)
                 if (verifiedImport && prior.Eligible && prior.State != Lifecycle.Removed)
                     return new(subject, prior, prior, generation);
 
+                if (verifiedImport && prior.State == Lifecycle.Removed)
+                    next = next with { State = Lifecycle.Reimported };
+
                 if (prior.State == Lifecycle.Matched && next.State == Lifecycle.Matched)
                 {
                     if (next.Fingerprint is null)
@@ -74,7 +83,7 @@ internal sealed class VideoLifecycleTracker(NotificationHistoryStore history)
             }
         }
 
-        if (prior is null && protectFirst)
+        if ((prior is null && protectFirst) || allows?.Invoke(prior) == false)
             next = next with { Eligible = false };
 
         // File events have independent cooldowns within one physical lifetime.

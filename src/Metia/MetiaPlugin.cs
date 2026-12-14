@@ -76,8 +76,9 @@ public class MetiaPlugin : IPlugin, IPluginServiceRegistration, IPluginApplicati
         serviceCollection.TryAddSingleton(TimeProvider.System);
         serviceCollection.AddSingleton<NotificationTemplateProvider>();
         serviceCollection.AddSingleton<TokenMapBuilder>();
-        serviceCollection.AddSingleton(provider => new NotificationHistoryStore(
+        serviceCollection.AddSingleton(provider => NotificationHistoryStore.OpenConfigured(
             Path.Combine(applicationPaths.DatabasePath, PluginId.ToString(), "notifications.db3"),
+            provider.GetRequiredService<Shoko.Abstractions.Config.ConfigurationProvider<MetiaConfiguration>>().Load().NotificationBehaviour?.RememberHistory ?? true,
             provider.GetRequiredService<ILogger<NotificationHistoryStore>>(), provider.GetRequiredService<TimeProvider>()));
         serviceCollection.AddSingleton<VideoLifecycleTracker>();
         serviceCollection.AddSingleton(provider => new LibraryBaselineService(

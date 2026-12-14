@@ -23,7 +23,8 @@ internal sealed class NotificationHistoryStore : IDisposable
         }.ToString());
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+            if (path != ":memory:")
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
             _connection.Open();
             using var command = _connection.CreateCommand();
             command.CommandText = "PRAGMA quick_check";
@@ -41,8 +42,8 @@ internal sealed class NotificationHistoryStore : IDisposable
                 PRAGMA temp_store=MEMORY;
                 CREATE TEMP TABLE pending(
                     owner TEXT PRIMARY KEY, subject TEXT NOT NULL, generation INTEGER NOT NULL,
-                    destination TEXT NOT NULL, thread TEXT NOT NULL, kind TEXT NOT NULL,
-                    UNIQUE(subject,generation,destination,thread,kind));
+                    destination TEXT NOT NULL, thread TEXT NOT NULL, kind TEXT NOT NULL, allow_repeat INTEGER NOT NULL);
+                CREATE UNIQUE INDEX temp.pending_key ON pending(subject,generation,destination,thread,kind) WHERE allow_repeat=0;
                 """;
             command.ExecuteNonQuery();
             using var transaction = _connection.BeginTransaction();
@@ -92,6 +93,35 @@ internal sealed class NotificationHistoryStore : IDisposable
             Protect(ex);
         }
     }
+
+    internal static NotificationHistoryStore OpenConfigured(string path, bool remember, ILogger<NotificationHistoryStore> logger, TimeProvider clock)
+    {
+        if (!remember)
+        {
+            using var disk = new NotificationHistoryStore(path, logger, clock);
+            if (disk.IsAvailable)
+                disk.Run(s => s.Execute("INSERT OR REPLACE INTO metadata VALUES('session_only',1)"));
+            return new NotificationHistoryStore(":memory:", logger, clock);
+        }
+
+        var history = new NotificationHistoryStore(path, logger, clock);
+        if (history.IsAvailable)
+            history.Run(s =>
+            {
+                if (s.Scalar("SELECT value FROM metadata WHERE name='session_only'") is 1L)
+                    Reset(s, clock.GetUtcNow());
+                return 0;
+            });
+        return history;
+    }
+
+    internal static void Reset(Session s, DateTimeOffset boundary)
+    {
+        s.Execute("DELETE FROM pending; DELETE FROM observations; DELETE FROM files; DELETE FROM aliases; DELETE FROM metadata WHERE name<>'schema'");
+        s.Execute("INSERT INTO metadata VALUES('epoch',@p0),('rebuild',@p0)", boundary.ToUnixTimeMilliseconds());
+    }
+
+    internal bool IsSessionOnly => _connection.DataSource == ":memory:";
 
     internal bool IsAvailable { get { lock (_gate) return _available; } }
 
@@ -166,11 +196,11 @@ internal sealed class NotificationHistoryStore : IDisposable
 
     internal DateTimeOffset? LastDelivered(DeliveryKey key) => Run(s => LastDelivered(s, key), false);
 
-    internal DateTimeOffset? LastDelivered(Session s, DeliveryKey key) => FromMilliseconds(s.Scalar("""
+    internal DateTimeOffset? LastDelivered(Session s, DeliveryKey key, bool includeExpired = false) => FromMilliseconds(s.Scalar("""
         SELECT sent FROM receipts WHERE subject=@p0 AND generation=@p1 AND destination=@p2 AND thread=@p3 AND kind=@p4
-            AND (expires IS NULL OR expires>@p5)
+            AND (@p6 OR expires IS NULL OR expires>@p5)
         """, key.Subject, key.Generation, key.Destination.ToString(), key.Thread.ToString(), key.Kind,
-            _clock.GetUtcNow().ToUnixTimeMilliseconds()));
+            _clock.GetUtcNow().ToUnixTimeMilliseconds(), includeExpired));
 
     internal bool WasDelivered(DeliveryKey key) => LastDelivered(key).HasValue;
 

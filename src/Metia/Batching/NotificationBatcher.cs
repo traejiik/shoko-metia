@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Metia.Configuration;
 using Metia.Discord;
+using Metia.Notifications;
 using Metia.Templates;
 
 namespace Metia.Services;
@@ -18,7 +19,9 @@ public sealed class NotificationBatcher<TItem> : IDisposable
 
     private readonly object _sync = new();
     private readonly Dictionary<string, Batch> _batches = new(StringComparer.Ordinal);
-    private readonly Action<NotificationEnvelope> _emit;
+    private readonly Action<DeliveryWork> _emit;
+    private readonly Action<Reservation?> _release;
+    private readonly Func<Reservation, bool> _isCurrent;
     private readonly Func<IReadOnlyList<TItem>, NotificationEnvelope> _formatBatch;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger? _logger;
@@ -37,11 +40,25 @@ public sealed class NotificationBatcher<TItem> : IDisposable
         Func<IReadOnlyList<TItem>, NotificationEnvelope> formatBatch,
         TimeProvider? timeProvider = null,
         ILogger? logger = null)
+        : this(work => emit(work.Envelope), formatBatch, _ => { }, _ => true, timeProvider, logger)
+    {
+        ArgumentNullException.ThrowIfNull(emit);
+    }
+
+    internal NotificationBatcher(
+        Action<DeliveryWork> emit,
+        Func<IReadOnlyList<TItem>, NotificationEnvelope> formatBatch,
+        Action<Reservation?> release,
+        Func<Reservation, bool> isCurrent,
+        TimeProvider? timeProvider = null,
+        ILogger? logger = null)
     {
         ArgumentNullException.ThrowIfNull(emit);
         ArgumentNullException.ThrowIfNull(formatBatch);
 
         _emit = emit;
+        _release = release;
+        _isCurrent = isCurrent;
         _formatBatch = formatBatch;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _logger = logger;
@@ -66,7 +83,10 @@ public sealed class NotificationBatcher<TItem> : IDisposable
         lock (_sync)
         {
             if (_disposed)
+            {
+                _release(item.Owner);
                 return;
+            }
 
             var now = _timeProvider.GetUtcNow();
             if (!_batches.TryGetValue(item.BatchKey, out var batch))
@@ -162,7 +182,11 @@ public sealed class NotificationBatcher<TItem> : IDisposable
 
             _disposed = true;
             foreach (var batch in _batches.Values)
+            {
                 batch.DisposeTimer();
+                foreach (var item in batch.Items)
+                    _release(item.Owner);
+            }
             _batches.Clear();
         }
     }
@@ -200,21 +224,44 @@ public sealed class NotificationBatcher<TItem> : IDisposable
     {
         try
         {
-            if (batch.Items.Count < batch.MinimumBatchSize)
+            var current = new List<TItem>();
+            foreach (var item in batch.Items)
             {
-                foreach (var item in batch.Items)
-                    _emit(item.SingleEnvelope);
-                return;
+                if (item.Owner is not { } owner || _isCurrent(owner))
+                    current.Add(item);
+                else
+                    _release(owner);
             }
 
-            var kind = batch.Items[0].SingleEnvelope.Trace.Kind;
-            var envelope = _formatBatch(batch.Items) with { Trace = NotificationTrace.Create(kind + "Batch", batch.Key) };
-            foreach (var item in batch.Items)
-                _logger?.LogDebug("Metia batched operation={Operation} into batch={Batch}", item.SingleEnvelope.Trace.Operation, envelope.Trace.Operation);
-            _emit(envelope);
+            if (current.Count >= batch.MinimumBatchSize)
+            {
+                NotificationEnvelope? envelope = null;
+                try
+                {
+                    var kind = current[0].SingleEnvelope.Trace.Kind;
+                    envelope = _formatBatch(current) with { Trace = NotificationTrace.Create(kind + "Batch", batch.Key) };
+                }
+                catch (Exception ex)
+                {
+                    _logger?.LogError("Metia batch formatting failed count={Count} error={Error}", current.Count, ex.GetType().Name);
+                }
+
+                if (envelope is not null)
+                {
+                    foreach (var item in current)
+                        _logger?.LogDebug("Metia batched operation={Operation} into batch={Batch}", item.SingleEnvelope.Trace.Operation, envelope.Trace.Operation);
+                    _emit(BuildSummary(current, envelope));
+                    return;
+                }
+            }
+
+            foreach (var item in current)
+                _emit(new DeliveryWork(item.SingleEnvelope, item.Owner is { } member ? [member] : []));
         }
         catch (Exception ex)
         {
+            foreach (var item in batch.Items)
+                _release(item.Owner);
             _logger?.LogError("Metia batch failed count={Count} error={Error}", batch.Items.Count, ex.GetType().Name);
         }
         finally
@@ -227,6 +274,17 @@ public sealed class NotificationBatcher<TItem> : IDisposable
             }
         }
     }
+
+    private DeliveryWork BuildSummary(IReadOnlyList<TItem> items, NotificationEnvelope envelope) =>
+        new(envelope, items.Select(item => item.Owner).OfType<Reservation>().ToArray(), active =>
+        {
+            var remaining = items.Where(item => item.Owner is not { } owner || active.Contains(owner.Owner)).ToArray();
+            if (remaining.Length == 0)
+                return null;
+            if (remaining.Length == 1)
+                return new DeliveryWork(remaining[0].SingleEnvelope, remaining.Select(item => item.Owner).OfType<Reservation>().ToArray());
+            return BuildSummary(remaining, _formatBatch(remaining) with { Trace = envelope.Trace });
+        });
 
     private sealed class Batch(string key, DateTimeOffset maxWaitDeadline)
     {

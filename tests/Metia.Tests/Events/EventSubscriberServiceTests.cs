@@ -73,7 +73,7 @@ public partial class EventSubscriberServiceTests : IDisposable
         Search(Video(4, true, clock.GetUtcNow().UtcDateTime), true);
         await service.StopAsync(default);
         Assert.Equal(["Episode Matched"], http.DeliveredLabels);
-        Assert.Equal(3, logger.Entries.Count(x => x.Message.Contains("reason=existing library")));
+        Assert.Equal(3, logger.Entries.Count(x => x.Message.Contains("reason=not eligible under lifecycle policy")));
     }
 
     [Fact]

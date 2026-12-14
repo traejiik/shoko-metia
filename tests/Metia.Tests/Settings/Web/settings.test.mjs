@@ -229,6 +229,10 @@ function createHarness({
     ['templates-save-btn', 'button', ['metia-button']],
   ];
 
+  for (const match of settingsHtml.matchAll(/<(\w+)[^>]*\bid="((?:behaviour|history)-[^"]+)"[^>]*>/g)) {
+    knownIds.push([match[2], match[1], match[0].includes('hidden') ? ['hidden'] : []]);
+  }
+
   const checkboxIds = ['batching-enabled', 'template-show-poster', 'template-show-backdrop'];
   const initiallyDisabledIds = ['save-btn', 'discard-btn', 'templates-save-btn', 'templates-discard-btn'];
 
@@ -571,6 +575,8 @@ function createAppHarness({
   onTemplatesGet,
   onTemplatesPut,
   onPerformAction,
+  onBehaviourPut,
+  onHistoryAction,
   ...harnessOptions
 } = {}) {
   const fetchHandler = (url, options) => {
@@ -581,6 +587,8 @@ function createAppHarness({
       if (method === 'PUT') return onConfigPut ? onConfigPut(JSON.parse(options.body)) : jsonResponse({});
       return jsonResponse(config);
     }
+    if (url.endsWith('/Settings/Behaviour')) return onBehaviourPut(JSON.parse(options.body));
+    if (url.includes('/Settings/History/')) return onHistoryAction(url, JSON.parse(options.body));
     if (url.endsWith('/Plugin/Metia/Templates')) {
       if (method === 'PUT') {
         const body = JSON.parse(options.body);
@@ -2159,4 +2167,48 @@ test('a success toast waits while the pointer rests on it', async () => {
   assert.equal(resumed.length, scheduled + 1, 'leaving the toast schedules the rest of its countdown');
   resumed.at(-1).callback();
   assert.equal(toast.classList.contains('hidden'), true);
+});
+
+test('behaviour controls follow match policy and save only the behaviour group', async () => {
+  let payload;
+  const harness = createAppHarness({ sessionApiKey: 'admin', onBehaviourPut: body => {
+    payload = body;
+    return jsonResponse({ NotificationBehaviour: body, RestartRequired: true });
+  } });
+  await harness.flush();
+  const el = id => harness.byId.get(id);
+  assert.equal(el('behaviour-policy').value, 'NewImportsAndResolved');
+  assert.equal(el('behaviour-protect').checked, true);
+  assert.equal(el('behaviour-legacy-field').classList.contains('hidden'), true);
+
+  fireInput(el('behaviour-policy'), 'LegacyAgeFilter');
+  assert.equal(el('behaviour-legacy-field').classList.contains('hidden'), false);
+  assert.equal(el('behaviour-corrections-field').classList.contains('hidden'), true);
+  fireInput(el('behaviour-legacy'), '45');
+  el('behaviour-save').dispatchEvent({ type: 'click' });
+  await harness.flush();
+  assert.equal(payload.LegacyWindowMinutes, 45);
+  assert.equal(payload.MatchPolicy, 'LegacyAgeFilter');
+  assert.equal(Object.keys(payload).length, 9);
+  assert.equal(el('behaviour-save').disabled, true);
+});
+
+test('history actions require confirmation and cancellation sends no request', async () => {
+  const calls = [];
+  const harness = createAppHarness({ sessionApiKey: 'admin', onHistoryAction: (url, body) => {
+    calls.push([url, body]);
+    return jsonResponse({ Completed: true });
+  } });
+  await harness.flush();
+  const click = id => harness.byId.get(id).dispatchEvent({ type: 'click' });
+  click('history-reset');
+  click('history-cancel');
+  assert.equal(calls.length, 0);
+  click('history-clear-delivery');
+  assert.equal(calls.length, 0);
+  click('history-confirm');
+  await harness.flush();
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0][0].endsWith('/History/clear-delivery'));
+  assert.deepEqual(calls[0][1], { Confirm: true });
 });

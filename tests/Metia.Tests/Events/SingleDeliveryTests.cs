@@ -36,6 +36,122 @@ public partial class EventSubscriberServiceTests
     private static long Rows(NotificationHistoryStore db, string table) =>
         db.Run(s => (long)s.Scalar($"SELECT COUNT(*) FROM {table}")!, false);
 
+    [Theory]
+    [InlineData(15)]
+    [InlineData(120)]
+    [InlineData(1440)]
+    public async Task Lifecycle_DelayedResolutionSendsExactlyOneMatch(int minutes)
+    {
+        var clock = new FakeTimeProvider();
+        using var db = OpenHistory(clock);
+        var (_, events, _, http, _, _, service) = CreateHarness(() => AllEventsEnabledConfig(), timeProvider: clock,
+            baseline: StartHistory(db, clock));
+        using var lifetime = service;
+        await service.StartAsync(default);
+        var video = ImportedVideo(clock, 1);
+        events.Raise(nameof(IVideoReleaseService.SearchCompleted), CreateSearchCompletedArgs(video, false, false, true));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        while (Rows(db, "pending") != 0)
+            await Task.Delay(5, deadline.Token);
+        clock.Advance(TimeSpan.FromMinutes(minutes));
+        for (var i = 0; i < 2; i++)
+            events.Raise(nameof(IVideoReleaseService.SearchCompleted), CreateSearchCompletedArgs(video, true, false, true));
+        await service.StopAsync(default);
+        Assert.Equal(2, http.Deliveries.Count);
+    }
+
+    [Fact]
+    public async Task BatchedDelivery_ResolutionRemovesOnlyObsoleteMemberBeforeRetry()
+    {
+        var clock = new FakeTimeProvider();
+        using var db = OpenHistory(clock);
+        var config = AllEventsEnabledConfig();
+        config.Batching = new() { Enabled = true, MinimumBatchSize = 2 };
+        var baseline = StartHistory(db, clock);
+        var resolved = ImportedVideo(clock, 1);
+        var unresolved = ImportedVideo(clock, 2);
+        var (_, events, _, http, _, _, service) = CreateHarness(() => config, timeProvider: clock,
+            baseline: baseline, delay: (_, _) =>
+            {
+                baseline.Observe(resolved, new(Lifecycle.Matched, "episode"));
+                return Task.CompletedTask;
+            });
+        using var lifetime = service;
+        await service.StartAsync(default);
+
+        http.Responses.Enqueue(HttpStatusCode.ServiceUnavailable);
+        foreach (var video in new[] { resolved, unresolved })
+            events.Raise(nameof(IVideoReleaseService.SearchCompleted), CreateSearchCompletedArgs(video, false, false, true));
+        await service.StopAsync(default);
+
+        Assert.Single(http.Deliveries);
+        Assert.Equal(2, http.Attempts);
+        Assert.Equal(1, Rows(db, "receipts"));
+        Assert.Equal(0, Rows(db, "pending"));
+        Assert.True(db.WasDelivered(new(123456789012345678, null, "MappingFailed", "video:2", 1)));
+    }
+
+    [Fact]
+    public async Task BatchedDelivery_SplitPostsConfirmIndependently()
+    {
+        var clock = new FakeTimeProvider();
+        using var db = OpenHistory(clock);
+        var config = AllEventsEnabledConfig();
+        config.Batching = new() { Enabled = true, MinimumBatchSize = 2 };
+        var (_, events, _, http, _, _, service) = CreateHarness(() => config, timeProvider: clock,
+            baseline: StartHistory(db, clock), delay: (_, _) => Task.CompletedTask);
+        using var lifetime = service;
+        await service.StartAsync(default);
+
+        http.Responses.Enqueue(HttpStatusCode.Forbidden);
+        for (var id = 1; id <= 52; id++)
+            events.Raise(nameof(IVideoReleaseService.SearchCompleted),
+                CreateSearchCompletedArgs(ImportedVideo(clock, id), false, false, true));
+        await service.StopAsync(default);
+
+        Assert.Single(http.Deliveries);
+        Assert.Equal(2, Rows(db, "receipts"));
+        Assert.Equal(0, Rows(db, "pending"));
+        Assert.True(db.WasDelivered(new(123456789012345678, null, "MappingFailed", "video:52", 1)));
+        Assert.False(db.WasDelivered(new(123456789012345678, null, "MappingFailed", "video:1", 1)));
+    }
+
+    [Fact]
+    public async Task BatchedDelivery_ConfirmsOnlyAcceptedMembers()
+    {
+        var clock = new FakeTimeProvider();
+        using var db = OpenHistory(clock);
+        var config = AllEventsEnabledConfig();
+        config.Batching = new() { Enabled = true, WindowSeconds = 5, MinimumBatchSize = 2 };
+        var (_, events, _, http, _, _, service) = CreateHarness(() => config, timeProvider: clock,
+            baseline: StartHistory(db, clock), delay: (_, _) => Task.CompletedTask);
+        using var lifetime = service;
+        await service.StartAsync(default);
+
+        void Raise(int id) => events.Raise(nameof(IVideoReleaseService.SearchCompleted),
+            CreateSearchCompletedArgs(ImportedVideo(clock, id), false, false, true));
+
+        http.Responses.Enqueue(HttpStatusCode.Forbidden);
+        Raise(1);
+        Raise(1);
+        Raise(2);
+        Assert.Equal(2, Rows(db, "pending"));
+        clock.Advance(TimeSpan.FromSeconds(5));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        while (Rows(db, "pending") != 0)
+            await Task.Delay(5, deadline.Token);
+        Assert.Equal(0, Rows(db, "receipts"));
+
+        Raise(1);
+        Raise(2);
+        Raise(3);
+        Raise(3);
+        await service.StopAsync(default);
+        Assert.Single(http.Deliveries);
+        Assert.Equal(3, Rows(db, "receipts"));
+        Assert.Equal(0, Rows(db, "pending"));
+    }
+
     [Fact]
     public async Task SingleDelivery_FailedSendCanRepeatThenSuccessSuppressesConcurrentCopies()
     {

@@ -57,3 +57,17 @@ The synthetic baseline test seeded 40,000 videos in 2,395 ms in one local releas
 A recording HTTP handler replayed four failed matches at 30-minute intervals. With batching off and history enabled, one post succeeded. When the initial event instead exhausted all three server-error attempts, the next event succeeded and the remaining two were suppressed. Tests also covered concurrent duplicates, queue overflow, stale ownership, restart, shutdown, mapping changes, webhook rotation and JSON fallback.
 
 Shoko Server 6.0.1 loaded the plugin and completed startup and baseline initialization. The database passed its integrity check with no persistent pending table. HTTP failure and delivery tests used controlled responses. No live Discord webhook was used.
+
+## Notification Behaviour
+
+Upgrades use the default match policy, **New imports and resolved matches**. A confirmed match can resolve a known failed mapping at any age. The startup baseline keeps unchanged existing matches silent. To retain an import-age check, choose **Legacy age filter** under Notification Behaviour. Its default window is 10 minutes. A missing timestamp passes the age check, subject to baseline protection.
+
+Batch summaries carry a delivery reservation for each member. Only members of an accepted post receive delivery receipts. When a pending failure becomes obsolete because the file was matched or removed, Metia omits it from the next attempt and rebuilds the summary from the remaining members.
+
+File notification cooldowns start when Discord accepts a post. Unresolved reminders default to **Never** and only run on a subsequent qualifying failed search. History is kept across restarts by default. Switch it off and restart Shoko to use a fresh, session-only database. Turning persistence back on and restarting rebuilds the baseline before persistent history is used again.
+
+The three history actions require an administrator and explicit confirmation. Clearing delivery history retains observations and queues no replay. Rebuilding the library baseline scans silently and retains receipts that still apply. Resetting history clears observations and delivery receipts and establishes a protected baseline.
+
+## Batch, lifecycle, and settings review
+
+The automated suite exercised partial batch failure, a resolution during a batch retry, and successful matches after 15 minutes, two hours, and one day. The local Shokotest 6.0.1 review build established a baseline of three subjects. Its settings page served the Notification Behaviour controls. A temporary administrator session verified a valid settings save, an invalid value returning HTTP 400, an unconfirmed history action returning HTTP 400, and an unauthenticated history request returning HTTP 401. Shokotest's webhook was disabled for the review.

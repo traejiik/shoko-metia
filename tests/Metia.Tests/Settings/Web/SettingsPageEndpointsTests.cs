@@ -196,6 +196,41 @@ public class SettingsPageEndpointsTests
         Assert.Equal(["admin", "init"], roles.Order());
     }
 
+    [Theory]
+    [InlineData("PUT", SettingsPageEndpoints.BehaviourRoute)]
+    [InlineData("POST", SettingsPageEndpoints.HistoryActionRoute)]
+    public async Task BehaviourAndHistory_RequireAdmin(string method, string route)
+    {
+        await using var fixture = new TemplatesFixture();
+        var roles = fixture.FindEndpoint(method, route).Metadata.GetOrderedMetadata<AuthorizationPolicy>()
+            .SelectMany(policy => policy.Requirements.OfType<RolesAuthorizationRequirement>())
+            .SelectMany(requirement => requirement.AllowedRoles);
+        Assert.Equal(["admin"], roles);
+    }
+
+    [Fact]
+    public async Task Behaviour_RoundTripsOnlyOwnSettingsAndRejectsActionsAndInvalidValues()
+    {
+        await using var fixture = new TemplatesFixture();
+        var settings = new NotificationOptions { MatchPolicy = MatchPolicy.LegacyAgeFilter, LegacyWindowMinutes = 45 };
+        var route = SettingsPageEndpoints.BehaviourRoute;
+        var valid = JsonSerializer.SerializeToUtf8Bytes(settings);
+        var saved = await fixture.SendAsync("PUT", valid, route: route);
+        Assert.Equal(StatusCodes.Status200OK, saved.StatusCode);
+        Assert.Equal("LegacyAgeFilter", saved.Json!.RootElement
+            .GetProperty("NotificationBehaviour").GetProperty("MatchPolicy").GetString());
+        Assert.Equal(45, fixture.Config.NotificationBehaviour.LegacyWindowMinutes);
+        Assert.Equal("https://shoko.example", fixture.Config.ShokoWebUiBaseUrl);
+
+        settings.LegacyWindowMinutes = 0;
+        var rejected = await fixture.SendAsync("PUT", JsonSerializer.SerializeToUtf8Bytes(settings), route: route);
+        Assert.Equal(StatusCodes.Status400BadRequest, rejected.StatusCode);
+        Assert.Equal(45, fixture.Config.NotificationBehaviour.LegacyWindowMinutes);
+
+        var action = await fixture.SendAsync("PUT", "{\"Confirm\":true}"u8.ToArray(), route: route);
+        Assert.Equal(StatusCodes.Status400BadRequest, action.StatusCode);
+    }
+
     [Fact]
     public async Task GetTemplates_ReturnsTemplatesDefaultsAndSampleTokensForAllCards()
     {
@@ -334,7 +369,8 @@ public class SettingsPageEndpointsTests
             Provider = new NotificationTemplateProvider(TemplatesFilePath, NullLogger<NotificationTemplateProvider>.Instance);
 
             var configService = DispatchProxy.Create<IConfigurationService, ConfigServiceProxy>();
-            ((ConfigServiceProxy)(object)configService).Config = new MetiaConfiguration { ShokoWebUiBaseUrl = "https://shoko.example" };
+            ConfigProxy = (ConfigServiceProxy)(object)configService;
+            ConfigProxy.Config = new MetiaConfiguration { ShokoWebUiBaseUrl = "https://shoko.example" };
 
             _services = new ServiceCollection()
                 .AddSingleton(Provider)
@@ -342,18 +378,22 @@ public class SettingsPageEndpointsTests
                 .BuildServiceProvider();
         }
 
+        private ConfigServiceProxy ConfigProxy { get; }
+
+        public MetiaConfiguration Config => ConfigProxy.Config;
+
         public string TemplatesFilePath { get; }
 
         public NotificationTemplateProvider Provider { get; }
 
-        public RouteEndpoint FindEndpoint(string method) =>
+        public RouteEndpoint FindEndpoint(string method, string route = SettingsPageEndpoints.TemplatesRoute) =>
             _app.Services.GetRequiredService<IEnumerable<EndpointDataSource>>()
                 .SelectMany(source => source.Endpoints)
                 .OfType<RouteEndpoint>()
-                .Single(ep => ep.RoutePattern.RawText == SettingsPageEndpoints.TemplatesRoute
+                .Single(ep => ep.RoutePattern.RawText == route
                     && ep.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods.Contains(method));
 
-        public async Task<TemplatesResponse> SendAsync(string method, byte[]? body = null, bool declareContentLength = true)
+        public async Task<TemplatesResponse> SendAsync(string method, byte[]? body = null, bool declareContentLength = true, string route = SettingsPageEndpoints.TemplatesRoute)
         {
             var context = new DefaultHttpContext { RequestServices = _services };
             context.Request.Method = method;
@@ -367,7 +407,7 @@ public class SettingsPageEndpointsTests
             await using var responseBody = new MemoryStream();
             context.Response.Body = responseBody;
 
-            await FindEndpoint(method).RequestDelegate!(context);
+            await FindEndpoint(method, route).RequestDelegate!(context);
 
             Assert.Equal("no-store", context.Response.Headers.CacheControl.ToString());
             Assert.Equal("nosniff", context.Response.Headers.XContentTypeOptions.ToString());
@@ -398,7 +438,14 @@ public class SettingsPageEndpointsTests
             {
                 nameof(IConfigurationService.GetConfigurationInfo) => DummyInfo,
                 nameof(IConfigurationService.Load) => Config,
+                nameof(IConfigurationService.Save) when args is [MetiaConfiguration next] => Save(next),
                 _ => null,
             };
+
+        private bool Save(MetiaConfiguration next)
+        {
+            Config = next;
+            return true;
+        }
     }
 }

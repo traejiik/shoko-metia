@@ -114,6 +114,6 @@ public sealed class NotificationDispatcherTests : IDisposable
         _owners.Complete(pending, true);
         Assert.Null(_owners.TryReserve(_key));
         _clock.Advance(TimeSpan.FromMinutes(10));
-        Assert.NotNull(_owners.TryReserve(_key));
+        Assert.NotNull(_owners.TryReserve(_key, TimeSpan.FromMinutes(10)));
     }
 }
