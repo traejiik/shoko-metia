@@ -412,3 +412,19 @@ a.dc-embed-title { color: var(--dc-link); }
 }
 
 .dc-footer-separator { color: var(--dc-muted); }
+
+.metia-behaviour-group {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+.metia-behaviour-group + .metia-behaviour-group {
+    border-top: 1px solid var(--tjk-edge);
+    padding-top: 16px;
+}
+.metia-behaviour-group h3 {
+    font-size: .875rem;
+    margin: 0;
+}
+.metia-history-action { cursor: default; }
+.metia-history-action .metia-button { flex: 0 0 5.5rem; }

@@ -64,7 +64,7 @@ public sealed class NotificationTemplateSet
 
     private static NotificationTemplate CreateEpisodesBatchedDefault() => new()
     {
-        Title = "{embed.title}",
+        Title = "{batch.title}",
         Description = "{embed.status}",
         Color = "#57F287",
         ShowPoster = true,

@@ -229,6 +229,10 @@ function createHarness({
     ['templates-save-btn', 'button', ['metia-button']],
   ];
 
+  for (const match of settingsHtml.matchAll(/<(\w+)[^>]*\bid="((?:behaviour|history)-[^"]+)"[^>]*>/g)) {
+    knownIds.push([match[2], match[1], match[0].includes('hidden') ? ['hidden'] : []]);
+  }
+
   const checkboxIds = ['batching-enabled', 'template-show-poster', 'template-show-backdrop'];
   const initiallyDisabledIds = ['save-btn', 'discard-btn', 'templates-save-btn', 'templates-discard-btn'];
 
@@ -460,7 +464,7 @@ function templatesResponse() {
     EpisodeMatched: mediaMatchedTemplate('{episode.overview}'),
     MovieMatched: mediaMatchedTemplate('{series.overview}'),
     EpisodesBatched: {
-      Title: '{embed.title}',
+      Title: '{batch.title}',
       Description: '{embed.status}',
       Color: '#57F287',
       ShowPoster: true,
@@ -538,6 +542,7 @@ function templatesResponse() {
       EpisodesBatched: {
         'embed.title': "Frieren: Beyond Journey's End (2023)",
         'embed.status': '12 Episodes Matched',
+        'batch.title': "Frieren: Beyond Journey's End",
         'batch.episodes': 'E01-E12',
         'batch.total_size': '16.8 GB',
         'batch.qualities': 'BluRay-1080p',
@@ -571,6 +576,8 @@ function createAppHarness({
   onTemplatesGet,
   onTemplatesPut,
   onPerformAction,
+  onBehaviourPut,
+  onHistoryAction,
   ...harnessOptions
 } = {}) {
   const fetchHandler = (url, options) => {
@@ -581,6 +588,8 @@ function createAppHarness({
       if (method === 'PUT') return onConfigPut ? onConfigPut(JSON.parse(options.body)) : jsonResponse({});
       return jsonResponse(config);
     }
+    if (url.endsWith('/Settings/Behaviour')) return onBehaviourPut(JSON.parse(options.body));
+    if (url.includes('/Settings/History/')) return onHistoryAction(url, JSON.parse(options.body));
     if (url.endsWith('/Plugin/Metia/Templates')) {
       if (method === 'PUT') {
         const body = JSON.parse(options.body);
@@ -1040,7 +1049,7 @@ test('card selector shows each card in the editor and previews its title from th
   const expectedByCard = {
     EpisodeMatched: ['{embed.title}', "Frieren: Beyond Journey's End (2023)"],
     MovieMatched: ['{embed.title}', 'Suzume (2022)'],
-    EpisodesBatched: ['{embed.title}', "Frieren: Beyond Journey's End (2023)"],
+    EpisodesBatched: ['{batch.title}', "Frieren: Beyond Journey's End"],
     SeriesAdded: ['Added: {series.title}', 'Added: Frieren'],
     ManualInteractionNeeded: ['{embed.title}', 'Frieren - 01.mkv'],
   };
@@ -2159,4 +2168,75 @@ test('a success toast waits while the pointer rests on it', async () => {
   assert.equal(resumed.length, scheduled + 1, 'leaving the toast schedules the rest of its countdown');
   resumed.at(-1).callback();
   assert.equal(toast.classList.contains('hidden'), true);
+});
+
+test('behaviour controls follow match policy and save only the behaviour group', async () => {
+  let payload;
+  const harness = createAppHarness({ sessionApiKey: 'admin', onBehaviourPut: body => {
+    payload = body;
+    return jsonResponse({ NotificationBehaviour: body, RestartRequired: true });
+  } });
+  await harness.flush();
+  const el = id => harness.byId.get(id);
+  assert.equal(el('behaviour-policy').value, 'NewImportsAndResolved');
+  assert.equal(el('behaviour-protect').checked, true);
+  assert.equal(el('behaviour-legacy-field').classList.contains('hidden'), true);
+
+  fireInput(el('behaviour-policy'), 'LegacyAgeFilter');
+  assert.equal(el('behaviour-legacy-field').classList.contains('hidden'), false);
+  assert.equal(el('behaviour-corrections-field').classList.contains('hidden'), true);
+  fireInput(el('behaviour-legacy'), '45');
+  assert.equal(el('settings-save-bar').classList.contains('hidden'), false);
+  el('settings-form').dispatchEvent({ type: 'submit' });
+  await harness.flush();
+  assert.equal(payload.LegacyWindowMinutes, 45);
+  assert.equal(payload.MatchPolicy, 'LegacyAgeFilter');
+  assert.equal(Object.keys(payload).length, 9);
+  assert.equal(el('save-btn').disabled, true);
+  assert.equal(el('settings-save-bar').classList.contains('hidden'), true);
+});
+
+test('history actions require confirmation and cancellation sends no request', async () => {
+  const calls = [];
+  const harness = createAppHarness({ sessionApiKey: 'admin', onHistoryAction: (url, body) => {
+    calls.push([url, body]);
+    return jsonResponse({ Completed: true });
+  } });
+  await harness.flush();
+  const click = id => harness.byId.get(id).dispatchEvent({ type: 'click' });
+  click('history-reset');
+  click('history-cancel');
+  assert.equal(calls.length, 0);
+  click('history-clear-delivery');
+  assert.equal(calls.length, 0);
+  click('history-confirm');
+  await harness.flush();
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0][0].endsWith('/History/clear-delivery'));
+  assert.deepEqual(calls[0][1], { Confirm: true });
+});
+
+test('the sticky settings bar discards Behaviour and saves mixed edits in one request', async () => {
+  const writes = [];
+  const config = defaultConfig();
+  const harness = createAppHarness({ sessionApiKey: 'admin', config, onConfigPut: body => {
+    writes.push(body);
+    Object.assign(config, body);
+    return jsonResponse({});
+  } });
+  await harness.flush();
+  const el = id => harness.byId.get(id);
+  fireInput(el('behaviour-policy'), 'NewImportsOnly');
+  el('discard-btn').dispatchEvent({ type: 'click' });
+  assert.equal(el('behaviour-policy').value, 'NewImportsAndResolved');
+  assert.equal(el('settings-save-bar').classList.contains('hidden'), true);
+
+  fireInput(el('behaviour-policy'), 'NewImportsOnly');
+  fireInput(el('instance-name'), 'Review instance');
+  el('settings-form').dispatchEvent({ type: 'submit' });
+  await harness.flush();
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].NotificationBehaviour.MatchPolicy, 'NewImportsOnly');
+  assert.equal(writes[0].InstanceName, 'Review instance');
+  assert.equal(el('settings-save-bar').classList.contains('hidden'), true);
 });

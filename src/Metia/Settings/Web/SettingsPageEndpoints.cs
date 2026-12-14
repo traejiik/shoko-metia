@@ -7,6 +7,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Shoko.Abstractions.Config;
 using Metia.Configuration;
 using Metia.Templates;
+using Metia.History;
+using Microsoft.AspNetCore.Routing;
 
 namespace Metia.Web;
 
@@ -34,6 +36,10 @@ internal static class SettingsPageEndpoints
     /// Maximum accepted <c>PUT</c> body size for the template API.
     /// </summary>
     internal const int MaxTemplatesBodyBytes = 65_536;
+
+    internal const string BehaviourRoute = SettingsRoute + "/Behaviour";
+    internal const string HistoryActionRoute = SettingsRoute + "/History/{action}";
+    private static readonly SemaphoreSlim BehaviourSave = new(1, 1);
 
     private const string ResourceName = "Metia.Web.settings.html";
     private const string IconResourceName = "Metia.assets.metia-symbol-small.png";
@@ -91,6 +97,12 @@ internal static class SettingsPageEndpoints
                 .ExcludeFromDescription();
             endpoints.MapGet(IconRoute, WriteIconAsync)
                 .ExcludeFromDescription();
+            endpoints.MapPut(BehaviourRoute, SaveBehaviourAsync)
+                .ExcludeFromDescription()
+                .RequireAuthorization(policy => policy.RequireRole("admin"));
+            endpoints.MapPost(HistoryActionRoute, RunHistoryActionAsync)
+                .ExcludeFromDescription()
+                .RequireAuthorization(policy => policy.RequireRole("admin"));
             endpoints.MapGet(TemplatesRoute, WriteTemplatesAsync)
                 .ExcludeFromDescription()
                 .RequireAuthorization(policy => policy.RequireRole("admin", "init"));
@@ -98,6 +110,109 @@ internal static class SettingsPageEndpoints
                 .ExcludeFromDescription()
                 .RequireAuthorization(policy => policy.RequireRole("admin", "init"));
         });
+    }
+
+    private static async Task SaveBehaviourAsync(HttpContext context)
+    {
+        var bytes = await ReadBoundedBodyAsync(context.Request, context.RequestAborted);
+        if (bytes is null)
+        {
+            await WriteErrorAsync(context, StatusCodes.Status413PayloadTooLarge, "Body", "Settings body is too large.");
+            return;
+        }
+
+        NotificationOptions? options;
+        try
+        {
+            // Require a complete group and reject keys for other groups or actions.
+            var strict = new JsonSerializerOptions(JsonOptions)
+            {
+                UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow,
+                TypeInfoResolver = new DefaultJsonTypeInfoResolver
+                {
+                    Modifiers = { info =>
+                    {
+                        if (info.Type == typeof(NotificationOptions))
+                            foreach (var property in info.Properties)
+                                property.IsRequired = true;
+                    } },
+                },
+            };
+            options = JsonSerializer.Deserialize<NotificationOptions>(bytes, strict);
+        }
+        catch (JsonException)
+        {
+            await WriteErrorAsync(context, StatusCodes.Status400BadRequest, "Body", "Supply the complete Notification Behaviour group.");
+            return;
+        }
+
+        if (options is null)
+        {
+            await WriteErrorAsync(context, StatusCodes.Status400BadRequest, "Body", "Notification Behaviour is required.");
+            return;
+        }
+
+        var errors = options.Validate();
+        if (errors.Count != 0)
+        {
+            await WriteJsonAsync(context, StatusCodes.Status400BadRequest, new { Errors = errors });
+            return;
+        }
+
+        await BehaviourSave.WaitAsync(context.RequestAborted);
+        try
+        {
+            var provider = context.RequestServices.GetRequiredService<ConfigurationProvider<MetiaConfiguration>>();
+            var config = provider.Load(copy: true);
+            var restart = (config.NotificationBehaviour?.RememberHistory ?? true) != options.RememberHistory;
+            config.NotificationBehaviour = options;
+            provider.Save(config);
+            await WriteJsonAsync(context, StatusCodes.Status200OK, new { NotificationBehaviour = options, RestartRequired = restart });
+        }
+        finally
+        {
+            BehaviourSave.Release();
+        }
+    }
+
+    private static async Task RunHistoryActionAsync(HttpContext context)
+    {
+        var action = context.GetRouteValue("action") as string;
+        if (action is not ("clear-delivery" or "rebuild" or "reset"))
+        {
+            await WriteErrorAsync(context, StatusCodes.Status404NotFound, "Action", "Unknown history action.");
+            return;
+        }
+
+        var body = await ReadBoundedBodyAsync(context.Request, context.RequestAborted);
+        try
+        {
+            using var json = JsonDocument.Parse(body ?? []);
+            if (json.RootElement.ValueKind != JsonValueKind.Object ||
+                !json.RootElement.TryGetProperty("Confirm", out var confirmed) || confirmed.ValueKind != JsonValueKind.True)
+                throw new JsonException();
+        }
+        catch (JsonException)
+        {
+            await WriteErrorAsync(context, StatusCodes.Status400BadRequest, "Confirm", "Confirm the history action first.");
+            return;
+        }
+
+        var baseline = context.RequestServices.GetRequiredService<LibraryBaselineService>();
+        var system = context.RequestServices.GetRequiredService<Shoko.Abstractions.Core.Services.ISystemService>();
+        try
+        {
+            await system.WaitForStartupAsync().WaitAsync(context.RequestAborted);
+            await system.WaitForDatabaseUnblockedAsync().WaitAsync(context.RequestAborted);
+            // Once confirmed and started, finish a rebuild even if the browser leaves the page.
+            await baseline.MaintainAsync(action, context.RequestServices
+                .GetRequiredService<Microsoft.Extensions.Hosting.IHostApplicationLifetime>().ApplicationStopping);
+            await WriteJsonAsync(context, StatusCodes.Status200OK, new { Completed = true });
+        }
+        catch (InvalidOperationException)
+        {
+            await WriteErrorAsync(context, StatusCodes.Status503ServiceUnavailable, "History", "Notification history is unavailable.");
+        }
     }
 
     private static Task WriteTemplatesAsync(HttpContext context)

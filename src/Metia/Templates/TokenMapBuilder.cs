@@ -182,6 +182,7 @@ public sealed partial class TokenMapBuilder
         var countText = batchCount.ToString(CultureInfo.InvariantCulture);
 
         var heading = tokens.GetValueOrDefault("series.title") ?? "Unknown";
+        tokens["batch.title"] = heading;
         var mapped = items.Select(item => (
             Season: item.SeriesTokens?.GetValueOrDefault("tmdb.season"),
             Number: item.SeriesTokens?.GetValueOrDefault("tmdb.episode"))).ToList();

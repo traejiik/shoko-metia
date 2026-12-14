@@ -76,6 +76,25 @@ const BATCHING_FIELDS = [
   { key: 'MinimumBatchSize', label: 'Minimum Batch Size', fallback: 2, input: document.getElementById('batching-minsize'), error: document.getElementById('batching-minsize-error') }
 ];
 
+const BEHAVIOUR_FIELDS = [
+  ['MatchPolicy', 'policy', 'NewImportsAndResolved'],
+  ['LegacyWindowMinutes', 'legacy', 10],
+  ['MappingCorrections', 'corrections', false],
+  ['ProtectExistingLibrary', 'protect', true],
+  ['NotifyReimports', 'reimports', true],
+  ['PreventDuplicates', 'dedup', true],
+  ['FileCooldownMinutes', 'cooldown', 10],
+  ['UnresolvedReminderHours', 'reminder', 0],
+  ['RememberHistory', 'remember', true]
+].map(([key, id, fallback]) => ({ key, fallback, input: document.getElementById(`behaviour-${id}`) }));
+const BEHAVIOUR_PATH = SETTINGS_MARKER + '/Behaviour';
+const HISTORY_MESSAGES = {
+  'clear-delivery': 'Clear delivery receipts? Metia keeps the observed library state and queues no replay.',
+  rebuild: 'Scan the current library to refresh the baseline silently? Applicable delivery receipts are kept.',
+  reset: 'Clear observations and delivery receipts, then establish a new protected baseline?'
+};
+let pendingHistoryAction = null;
+
 /** @typedef {{Name: string, Value: string, Inline: boolean}} TemplateField One embed field. */
 /**
  * @typedef {Object} TemplateCard One notification template.
@@ -264,7 +283,7 @@ function clearBanner() {
 function setBusy(busy) {
   state.busy = busy;
   const controls = [
-    ...els.settingsForm.querySelectorAll('input, button'),
+    ...els.settingsForm.querySelectorAll('input, button, select'),
     ...els.templatesPanel.querySelectorAll('input, button, textarea, select'),
     ...els.tabBar.querySelectorAll('button')
   ];
@@ -384,16 +403,18 @@ function updateDirtyState() {
   if (!state.cleanSnapshot) return;
   const dirty = normalizeForComparison(buildPayload()) !== state.cleanSnapshot;
   state.settingsDirty = dirty;
-  els.settingsSaveBar.classList.toggle('hidden', !dirty);
+  const anySettingsDirty = dirty || behaviourDirty();
+  els.settingsSaveBar.classList.toggle('hidden', !anySettingsDirty);
+  syncBehaviourControls();
   refreshDirtyBadge();
   if (!state.busy) {
-    els.saveBtn.disabled = !dirty;
-    els.discardBtn.disabled = !dirty;
+    els.saveBtn.disabled = !anySettingsDirty;
+    els.discardBtn.disabled = !anySettingsDirty;
   }
 }
 
 function refreshDirtyBadge() {
-  els.dirtyBadge.classList.toggle('hidden', !(state.settingsDirty || isTemplatesDirty()));
+  els.dirtyBadge.classList.toggle('hidden', !(state.settingsDirty || behaviourDirty() || isTemplatesDirty()));
 }
 
 /** The batching settings apply only while batching is on, so they show only then. */
@@ -403,6 +424,7 @@ function syncBatchingDetail() {
 
 function applyConfigToForm(config) {
   state.loadedConfig = config;
+  applyBehaviour(config.NotificationBehaviour);
   const rawWebhook = typeof config.DiscordWebhookUrl === 'string' ? config.DiscordWebhookUrl : '';
   if (rawWebhook.startsWith(SECRET_SENTINEL_PREFIX)) {
     state.webhook = { sentinel: rawWebhook, cleared: false };
@@ -594,15 +616,100 @@ async function renderActionResult(result, fallbackSuccess) {
   return succeeded;
 }
 
+function normalizeBehaviour(settings = {}) {
+  const values = Object.fromEntries(BEHAVIOUR_FIELDS.map(({ key, fallback }) => [key, settings?.[key] ?? fallback]));
+  if (typeof values.MatchPolicy === 'number') {
+    values.MatchPolicy = ['NewImportsAndResolved', 'NewImportsOnly', 'AllChanges', 'LegacyAgeFilter'][values.MatchPolicy] || 'NewImportsAndResolved';
+  }
+  return values;
+}
+
+function readBehaviour() {
+  return Object.fromEntries(BEHAVIOUR_FIELDS.map(({ key, input, fallback }) => {
+    if (typeof fallback === 'boolean') return [key, input.checked];
+    if (typeof fallback === 'number') return [key, input.value === '' ? null : Number(input.value)];
+    return [key, input.value];
+  }));
+}
+
+function applyBehaviour(settings) {
+  const values = normalizeBehaviour(settings);
+  for (const { key, input, fallback } of BEHAVIOUR_FIELDS) {
+    if (typeof fallback === 'boolean') input.checked = values[key];
+    else input.value = String(values[key]);
+  }
+  syncBehaviourControls();
+}
+
+function behaviourDirty() {
+  return !!state.loadedConfig &&
+    JSON.stringify(readBehaviour()) !== JSON.stringify(normalizeBehaviour(state.loadedConfig.NotificationBehaviour));
+}
+
+function syncBehaviourControls() {
+  const values = readBehaviour();
+  const legacy = values.MatchPolicy === 'LegacyAgeFilter';
+  const configurableCorrections = values.MatchPolicy === 'NewImportsAndResolved';
+  document.getElementById('behaviour-legacy-field').classList.toggle('hidden', !legacy);
+  document.getElementById('behaviour-corrections-field').classList.toggle('hidden', !configurableCorrections);
+  const effective = document.getElementById('behaviour-corrections-effective');
+  effective.classList.toggle('hidden', configurableCorrections);
+  effective.textContent = values.MatchPolicy === 'AllChanges' || legacy
+    ? 'Mapping corrections are included in this mode.'
+    : 'Mapping corrections are off in this mode.';
+  for (const id of ['cooldown', 'reminder']) {
+    document.getElementById(`behaviour-${id}-field`).classList.toggle('hidden', !values.PreventDuplicates);
+  }
+  document.getElementById('behaviour-protect-warning').classList.toggle('hidden', values.ProtectExistingLibrary);
+}
+
+function showHistoryConfirmation(action) {
+  pendingHistoryAction = action;
+  document.getElementById('history-confirm-message').textContent = HISTORY_MESSAGES[action] || '';
+  document.getElementById('history-confirm-box').classList.toggle('hidden', !action);
+  if (action) document.getElementById('history-cancel').focus();
+}
+
+async function confirmHistory() {
+  if (state.busy || !pendingHistoryAction) return;
+  const action = pendingHistoryAction;
+  showHistoryConfirmation(null);
+  setBusy(true);
+  try {
+    await apiFetch(`${SETTINGS_MARKER}/History/${action}`, { method: 'POST', body: JSON.stringify({ Confirm: true }) });
+    showBanner('Important', 'Notification history updated', []);
+  } catch (error) {
+    handleAuthOrError(error);
+  } finally {
+    setBusy(false);
+    document.getElementById(`history-${action}`).focus();
+  }
+}
+
 async function saveConfiguration(event) {
   event.preventDefault();
   if (state.busy || !state.configId) return;
   clearBanner();
   clearBatchingFieldErrors();
-  if (!validateBatchingInputs()) return;
+  const behaviourChanged = behaviourDirty();
+  if (state.settingsDirty && !validateBatchingInputs()) return;
   setBusy(true);
   try {
+    if (behaviourChanged && !state.settingsDirty) {
+      const saved = await apiFetch(BEHAVIOUR_PATH, { method: 'PUT', body: JSON.stringify(readBehaviour()) });
+      state.loadedConfig.NotificationBehaviour = saved.NotificationBehaviour;
+      applyBehaviour(saved.NotificationBehaviour);
+      showBanner('Important', 'Settings saved', saved.RestartRequired
+        ? ['Restart Shoko to apply the history storage setting.'] : []);
+      return;
+    }
+
     const payload = buildPayload();
+    if (behaviourChanged) {
+      payload.NotificationBehaviour = readBehaviour();
+    } else if (state.loadedConfig.NotificationBehaviour) {
+      payload.NotificationBehaviour = state.loadedConfig.NotificationBehaviour;
+    }
     const result = await apiFetch(`/Configuration/${encodeURIComponent(state.configId)}`, {
       method: 'PUT',
       body: JSON.stringify(payload)
@@ -611,8 +718,10 @@ async function saveConfiguration(event) {
     if (ok && !(result && result.Refresh)) {
       await discoverAndLoad(true);
     }
-  } catch (err) {
-    handleAuthOrError(err);
+  } catch (error) {
+    const lines = formatValidationErrors(error.data?.Errors);
+    if (lines.length > 0) showBanner('Danger', 'Validation failed', lines);
+    else handleAuthOrError(error);
   } finally {
     setBusy(false);
   }
@@ -741,6 +850,20 @@ function wireEvents() {
     clearBanner();
     applyConfigToForm(state.loadedConfig);
   });
+
+  for (const { input } of BEHAVIOUR_FIELDS) {
+    input.addEventListener('input', updateDirtyState);
+    input.addEventListener('change', updateDirtyState);
+  }
+  for (const action of Object.keys(HISTORY_MESSAGES)) {
+    document.getElementById(`history-${action}`).addEventListener('click', () => showHistoryConfirmation(action));
+  }
+  document.getElementById('history-cancel').addEventListener('click', () => {
+    const action = pendingHistoryAction;
+    showHistoryConfirmation(null);
+    if (action) document.getElementById(`history-${action}`).focus();
+  });
+  document.getElementById('history-confirm').addEventListener('click', confirmHistory);
 
   els.settingsForm.addEventListener('submit', saveConfiguration);
 

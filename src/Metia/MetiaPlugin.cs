@@ -2,10 +2,13 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Shoko.Abstractions.Plugin;
+using Shoko.Abstractions.Video.Services;
 using Shoko.Abstractions.Plugin.Enums;
 using Shoko.Abstractions.Plugin.Models;
 using Metia.Configuration;
 using Metia.Discord;
+using Metia.History;
+using Microsoft.Extensions.Logging;
 using Metia.Services;
 using Metia.Templates;
 using Metia.Web;
@@ -62,6 +65,8 @@ public class MetiaPlugin : IPlugin, IPluginServiceRegistration, IPluginApplicati
     public static void RegisterServices(IServiceCollection serviceCollection, IApplicationPaths applicationPaths)
     {
         serviceCollection.AddHttpClient<DiscordWebhookClient>()
+            // Discord credentials are embedded in the request path.
+            .RemoveAllLoggers()
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
             {
                 AllowAutoRedirect = false,
@@ -71,6 +76,18 @@ public class MetiaPlugin : IPlugin, IPluginServiceRegistration, IPluginApplicati
         serviceCollection.TryAddSingleton(TimeProvider.System);
         serviceCollection.AddSingleton<NotificationTemplateProvider>();
         serviceCollection.AddSingleton<TokenMapBuilder>();
+        serviceCollection.AddSingleton(provider => NotificationHistoryStore.OpenConfigured(
+            Path.Combine(applicationPaths.DatabasePath, PluginId.ToString(), "notifications.db3"),
+            provider.GetRequiredService<Shoko.Abstractions.Config.ConfigurationProvider<MetiaConfiguration>>().Load().NotificationBehaviour?.RememberHistory ?? true,
+            provider.GetRequiredService<ILogger<NotificationHistoryStore>>(), provider.GetRequiredService<TimeProvider>()));
+        serviceCollection.AddSingleton<VideoLifecycleTracker>();
+        serviceCollection.AddSingleton(provider => new LibraryBaselineService(
+            provider.GetRequiredService<NotificationHistoryStore>(),
+            provider.GetRequiredService<IVideoService>().GetAllVideos,
+            provider.GetRequiredService<TimeProvider>(),
+            provider.GetRequiredService<ILogger<LibraryBaselineService>>()));
+        serviceCollection.AddHostedService<HistoryMaintenance>();
+        serviceCollection.AddHostedService<LibraryBaselineWorker>();
         serviceCollection.AddHostedService<EventSubscriberService>();
     }
 }

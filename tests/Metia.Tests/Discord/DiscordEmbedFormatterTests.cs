@@ -572,7 +572,8 @@ public class DiscordEmbedFormatterTests
         var templates = NotificationTemplateSet.CreateDefaults();
         var tokens = new Dictionary<string, string?>
         {
-            ["embed.title"] = "Frieren (2023)",
+            ["embed.title"] = "Frieren (2023) · Episodes 1–5",
+            ["batch.title"] = "Frieren (2023)",
             ["embed.status"] = "5 Episodes Matched",
             ["embed.url"] = "https://shoko.example.com/webui/collection/series/42",
             ["series.overview"] = "An elven mage reflects on mortality.",
@@ -819,6 +820,7 @@ public class DiscordEmbedFormatterTests
     [InlineData("VideoFileDeleted", "Video Files Deleted (3)", 0xED4245)]
     [InlineData("SearchCompleted", "Manual Interaction Needed (3)", 0xE67E22)]
     [InlineData("ReleaseDeleted", "Releases Deleted (3)", 0xE67E22)]
+    [InlineData("DuplicateFileRemoved", "Duplicate Files Removed (3)", 0x5865F2)]
     public void FormatVideoFilesBatched_UsesPluralTitleCountAndSingleCardColour(string eventName, string expectedTitle, int expectedColour)
     {
         var items = CreateFileItems(eventName, 3);
@@ -831,6 +833,7 @@ public class DiscordEmbedFormatterTests
         Assert.Equal(expectedColour, embed.Color);
         Assert.Equal("Custom Node", embed.Author?.Name);
         Assert.Equal("Metia", embed.Footer?.Text);
+        AssertField(embed, "Files", string.Join('\n', items.Select(item => $"• {item.FileName}")));
     }
 
     [Fact]
@@ -846,7 +849,7 @@ public class DiscordEmbedFormatterTests
 
         var embed = Assert.Single(DiscordEmbedFormatter.FormatVideoFilesBatched("VideoFileHashed", items).Payload.Embeds!);
 
-        AssertField(embed, "Files", "a.mkv\nb.mkv\nC.mkv", expectedInline: false);
+        AssertField(embed, "Files", "• a.mkv\n• b.mkv\n• C.mkv", expectedInline: false);
         AssertField(embed, "Total Size", TokenMapBuilder.FormatFileSize(2_097_152L), expectedInline: true);
     }
 
@@ -873,7 +876,21 @@ public class DiscordEmbedFormatterTests
         var shown = lines.Length - 1;
         Assert.InRange(shown, 1, 99);
         Assert.Equal($"(+{100 - shown} more)", lines[^1]);
-        Assert.Equal(items[0].FileName, lines[0]);
+        Assert.Equal($"• {items[0].FileName}", lines[0]);
+    }
+
+    [Fact]
+    public void FormatVideoFilesBatched_CountsBulletsInTheFieldLimit()
+    {
+        var items = new[]
+        {
+            new FileEventBatchItem("VideoFileHashed", new string('a', 506), 0, SingleEnvelopeStub),
+            new FileEventBatchItem("VideoFileHashed", new string('b', 516), 0, SingleEnvelopeStub),
+        };
+
+        var embed = Assert.Single(DiscordEmbedFormatter.FormatVideoFilesBatched("VideoFileHashed", items).Payload.Embeds!);
+
+        AssertField(embed, "Files", $"• {items[0].FileName}\n(+1 more)");
     }
 
     [Fact]

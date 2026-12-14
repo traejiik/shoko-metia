@@ -20,13 +20,14 @@ using Shoko.Abstractions.Video.Hashing;
 using Shoko.Abstractions.Video.Release;
 using Shoko.Abstractions.Video.Services;
 using Metia.Configuration;
+using Metia.History;
 using Metia.Discord;
 using Metia.Services;
 using Metia.Templates;
 
 namespace Metia.Tests.Services;
 
-public class EventSubscriberServiceTests : IDisposable
+public partial class EventSubscriberServiceTests : IDisposable
 {
     private const string ValidWebhookUrl = "https://discord.com/api/webhooks/123456789012345678/secret-token-value";
     private readonly List<string> _tempDirs = [];
@@ -37,6 +38,146 @@ public class EventSubscriberServiceTests : IDisposable
         {
             if (Directory.Exists(dir))
                 Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Baseline_SilencesExistingRescanAndAllowsNewImport()
+    {
+        var clock = new FakeTimeProvider();
+        var directory = Directory.CreateTempSubdirectory("metia-rescan-").FullName;
+        _tempDirs.Add(directory);
+        using var db = new NotificationHistoryStore(Path.Combine(directory, "history.db3"),
+            new CapturingLogger<NotificationHistoryStore>(), clock);
+        IVideo Video(int id, bool recognized, DateTime? imported = null) =>
+            StubWith<IVideo>(new Dictionary<string, object?>
+            {
+                [nameof(IVideo.LocalID)] = id,
+                [nameof(IVideo.ImportedAt)] = imported,
+                [nameof(IVideo.IsRecognized)] = recognized,
+            });
+        var matched = Video(1, true);
+        var unresolved = Video(2, false);
+        var baseline = new LibraryBaselineService(db, () => [matched, unresolved], clock,
+            new CapturingLogger<LibraryBaselineService>());
+        await baseline.InitializeAsync(default);
+        var (_, events, _, http, logger, _, service) = CreateHarness(() => AllEventsEnabledConfig(), timeProvider: clock, baseline: baseline);
+        using var lifetime = service;
+        await service.StartAsync(default);
+        void Search(IVideo video, bool success) => events.Raise(nameof(IVideoReleaseService.SearchCompleted),
+            CreateSearchCompletedArgs(video, success, false, true));
+        Search(matched, true);
+        Search(unresolved, false);
+        Search(Video(3, false), false);
+        clock.Advance(TimeSpan.FromMinutes(1));
+        Search(Video(4, true, clock.GetUtcNow().UtcDateTime), true);
+        await service.StopAsync(default);
+        Assert.Equal(["Episode Matched"], http.DeliveredLabels);
+        Assert.Equal(3, logger.Entries.Count(x => x.Message.Contains("reason=not eligible under lifecycle policy")));
+    }
+
+    [Fact]
+    public async Task AutomaticMatch_ExpiredAliasCannotSuppressReusedId()
+    {
+        var clock = new FakeTimeProvider();
+        var (_, events, _, http, logger, _, service) = CreateHarness(() => AllEventsEnabledConfig(), timeProvider: clock);
+        using var lifetime = service;
+        await service.StartAsync(default);
+        void Match(int id, string? hash)
+        {
+            var video = StubWith<IVideo>(new Dictionary<string, object?>
+            {
+                [nameof(IVideo.LocalID)] = id,
+                [nameof(IVideo.ED2K)] = hash,
+                [nameof(IVideo.Size)] = 123L,
+            });
+            events.Raise(nameof(IVideoReleaseService.SearchCompleted), CreateSearchCompletedArgs(video, true, false, true));
+        }
+
+        Match(1, "ABC");
+        clock.Advance(TimeSpan.FromMinutes(11));
+        Match(2, "ABC");
+        Match(1, null);
+        Match(0, null);
+        Match(0, null);
+        await service.StopAsync(default);
+        Assert.Equal(5, http.DeliveredLabels.Count);
+        Assert.Equal(2, logger.Entries.Count(x => x.Message.Contains("reason=missing identity")));
+    }
+
+    [Fact]
+    public async Task AutomaticMatch_AliasesDoNotReduceVideoCapacity()
+    {
+        var clock = new FakeTimeProvider();
+        var (_, events, _, _, logger, _, service) = CreateHarness(() => AllEventsEnabledConfig(), timeProvider: clock);
+        using var lifetime = service;
+        await service.StartAsync(default);
+        foreach (var id in Enumerable.Range(1, 2048).Append(1))
+        {
+            clock.Advance(TimeSpan.FromMilliseconds(1));
+            var video = StubWith<IVideo>(new Dictionary<string, object?>
+            {
+                [nameof(IVideo.LocalID)] = id,
+                [nameof(IVideo.ED2K)] = id.ToString("X32"),
+                [nameof(IVideo.Size)] = 123L,
+            });
+            events.Raise(nameof(IVideoReleaseService.SearchCompleted), CreateSearchCompletedArgs(video, true, false, true));
+        }
+        await service.StopAsync(default);
+        Assert.Single(logger.Entries, x => x.Message.Contains("reason=duplicate"));
+    }
+
+    [Fact]
+    public async Task AutomaticMatch_EnrichingLocalIdPreservesIdentityWithoutHidingReplacement()
+    {
+        var clock = new FakeTimeProvider();
+        var (_, events, _, http, logger, _, service) = CreateHarness(() => AllEventsEnabledConfig(), timeProvider: clock);
+        using var lifetime = service;
+        await service.StartAsync(default);
+        foreach (var hash in new string?[] { null, "ABC", "DEF" })
+        {
+            var video = StubWith<IVideo>(new Dictionary<string, object?>
+            {
+                [nameof(IVideo.LocalID)] = 42,
+                [nameof(IVideo.ED2K)] = hash,
+                [nameof(IVideo.Size)] = 123L,
+            });
+            events.Raise(nameof(IVideoReleaseService.SearchCompleted), CreateSearchCompletedArgs(video, true, false, true));
+        }
+        await service.StopAsync(default);
+        Assert.Equal(2, http.DeliveredLabels.Count);
+        Assert.Single(logger.Entries, x => x.Message.Contains("reason=duplicate"));
+    }
+
+    [Fact]
+    public async Task RepeatedFailure_WithoutHistory_TracksOutcome()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 13, 20, 17, 0, TimeSpan.Zero));
+        var (_, events, _, http, logger, _, service) = CreateHarness(() => AllEventsEnabledConfig(), timeProvider: clock);
+        using var lifetime = service;
+        await service.StartAsync(default);
+        var video = StubWith<IVideo>(new Dictionary<string, object?>
+        {
+            [nameof(IVideo.LocalID)] = 18452,
+            [nameof(IVideo.ImportedAt)] = clock.GetUtcNow().UtcDateTime,
+        });
+        for (int i = 0; i < 4; i++)
+        {
+            events.Raise(nameof(IVideoReleaseService.SearchCompleted), CreateSearchCompletedArgs(video, false, false, true));
+            await http.WaitForRequestCountAsync(i + 1);
+            clock.Advance(TimeSpan.FromMinutes(30));
+        }
+        await service.StopAsync(default);
+        Assert.Equal(4, http.DeliveredLabels.Count);
+        var received = logger.Entries.Where(x => x.Message.StartsWith("Metia received MappingFailed")).ToArray();
+        Assert.Equal(4, received.Length);
+        Assert.Single(received.Select(x => x.Message.Split("subject=")[1]).Distinct());
+        foreach (var entry in received)
+        {
+            var operation = entry.Message.Split("operation=")[1].Split(' ')[0];
+            Assert.Single(logger.Entries, x => x.Message.StartsWith("Metia queued") && x.Message.Contains(operation));
+            Assert.Single(logger.Entries, x => x.Level == LogLevel.Information &&
+                x.Message.StartsWith("Metia delivered MappingFailed") && x.Message.Contains(operation));
         }
     }
 
@@ -391,6 +532,8 @@ public class EventSubscriberServiceTests : IDisposable
             for (var i = 0; i < 260; i++)
                 releaseProxy.Raise(nameof(IVideoReleaseService.ReleaseSaved), args);
 
+            Assert.Equal(257, logger.Entries.Count(e => e.Message.StartsWith("Metia queued")));
+            Assert.Equal(4, logger.Entries.Count(e => e.Message.Contains("queue full or closed")));
             Assert.Single(logger.Entries, e =>
                 e.Level == LogLevel.Warning &&
                 e.Message.Contains("Notification queue is full", StringComparison.Ordinal));
@@ -543,7 +686,7 @@ public class EventSubscriberServiceTests : IDisposable
                 releaseProxy.Raise(nameof(IVideoReleaseService.ReleaseSaved), null));
 
             Assert.Null(exception);
-            Assert.Contains(logger.Entries, e => e.Level == LogLevel.Error && e.Exception is not null);
+            Assert.Contains(logger.Entries, e => e.Level == LogLevel.Error && e.Message.Contains(nameof(ArgumentNullException)));
         }
         finally
         {
@@ -595,7 +738,7 @@ public class EventSubscriberServiceTests : IDisposable
     {
         var (_, releaseProxy, _, httpHandler, logger, _, service) =
             CreateHarness(() => AllEventsEnabledConfig());
-        httpHandler.ThrowOnFirstRequest(new InvalidOperationException("Simulated transport failure"));
+        httpHandler.ThrowOnFirstRequest(new InvalidOperationException("/private/sentinel-file"));
         await service.StartAsync(CancellationToken.None);
 
         try
@@ -614,7 +757,8 @@ public class EventSubscriberServiceTests : IDisposable
             Assert.Equal(["Episode Matched"], httpHandler.DeliveredLabels);
             Assert.Contains(logger.Entries, e =>
                 e.Level == LogLevel.Error &&
-                e.Exception is InvalidOperationException);
+                e.Message.Contains(nameof(InvalidOperationException)));
+            Assert.DoesNotContain(logger.Entries, e => $"{e.Message} {e.Exception}".Contains("sentinel-file"));
         }
         finally
         {
@@ -1004,7 +1148,7 @@ public class EventSubscriberServiceTests : IDisposable
             await httpHandler.WaitForRequestCountAsync(1);
 
             var delivery = Assert.Single(httpHandler.Deliveries);
-            Assert.Equal("Frieren · Episodes 1–3", delivery.Title);
+            Assert.Equal("Frieren", delivery.Title);
             Assert.Equal("3 Episodes Matched", delivery.Description);
         }
         finally
@@ -1275,7 +1419,7 @@ public class EventSubscriberServiceTests : IDisposable
 
             var delivery = Assert.Single(httpHandler.Deliveries);
             Assert.Equal("Video Files Relocated (2)", delivery.Title);
-            Assert.Equal("Show - 01.mkv\nShow - 02.mkv", delivery.FilesFieldValue);
+            Assert.Equal("• Show - 01.mkv\n• Show - 02.mkv", delivery.FilesFieldValue);
         }
         finally
         {
@@ -1310,7 +1454,7 @@ public class EventSubscriberServiceTests : IDisposable
 
             var delivery = Assert.Single(httpHandler.Deliveries);
             Assert.Equal("Video Files Detected (2)", delivery.Title);
-            Assert.Equal("Show - 01.mkv\nShow - 02.mkv", delivery.FilesFieldValue);
+            Assert.Equal("• Show - 01.mkv\n• Show - 02.mkv", delivery.FilesFieldValue);
         }
         finally
         {
@@ -1325,7 +1469,7 @@ public class EventSubscriberServiceTests : IDisposable
         var fakeTime = new FakeTimeProvider();
         var config = AllEventsEnabledConfig();
         config.Batching = FileBatching(minimumBatchSize: 2);
-        var (videoProxy, _, _, httpHandler, _, _, service) = CreateHarness(() => config, timeProvider: fakeTime);
+        var (videoProxy, _, _, httpHandler, logger, _, service) = CreateHarness(() => config, timeProvider: fakeTime);
         await service.StartAsync(CancellationToken.None);
 
         try
@@ -1356,9 +1500,12 @@ public class EventSubscriberServiceTests : IDisposable
             fakeTime.Advance(TimeSpan.FromSeconds(15));
             await httpHandler.WaitForRequestCountAsync(1);
 
+            Assert.Equal(3, logger.Entries.Count(x => x.Message.Contains("reason=duplicate")));
+            Assert.Equal(2, logger.Entries.Count(x => x.Message.StartsWith("Metia batched operation=")));
+            Assert.DoesNotContain(logger.Entries, x => x.Message.Contains("Ep01.mkv"));
             var firstDelivery = Assert.Single(httpHandler.Deliveries);
             Assert.Equal("Video Files Detected (2)", firstDelivery.Title);
-            Assert.Equal("Ep01.mkv\nEp02.mkv", firstDelivery.FilesFieldValue);
+            Assert.Equal("• Ep01.mkv\n• Ep02.mkv", firstDelivery.FilesFieldValue);
 
             // Burst 2: 45s later (still within 10m window) — same paths must be suppressed.
             fakeTime.Advance(TimeSpan.FromSeconds(45));
@@ -1527,7 +1674,7 @@ public class EventSubscriberServiceTests : IDisposable
 
             var delivery = Assert.Single(httpHandler.Deliveries);
             Assert.Equal("Manual Interaction Needed (3)", delivery.Title);
-            Assert.Equal("Show - 01.mkv\nShow - 02.mkv\nShow - 03.mkv", delivery.FilesFieldValue);
+            Assert.Equal("• Show - 01.mkv\n• Show - 02.mkv\n• Show - 03.mkv", delivery.FilesFieldValue);
         }
         finally
         {
@@ -1582,7 +1729,7 @@ public class EventSubscriberServiceTests : IDisposable
 
             var delivery = Assert.Single(httpHandler.Deliveries);
             Assert.Equal("Releases Deleted (3)", delivery.Title);
-            Assert.Equal("Show - 01.mkv\nShow - 02.mkv\nShow - 03.mkv", delivery.FilesFieldValue);
+            Assert.Equal("• Show - 01.mkv\n• Show - 02.mkv\n• Show - 03.mkv", delivery.FilesFieldValue);
         }
         finally
         {
@@ -1674,7 +1821,7 @@ public class EventSubscriberServiceTests : IDisposable
 
             var delivery = Assert.Single(httpHandler.Deliveries);
             Assert.Equal("Video Files Deleted (2)", delivery.Title);
-            Assert.Equal("Show - 01.mkv\nShow - 02.mkv", delivery.FilesFieldValue);
+            Assert.Equal("• Show - 01.mkv\n• Show - 02.mkv", delivery.FilesFieldValue);
         }
         finally
         {
@@ -1735,7 +1882,7 @@ public class EventSubscriberServiceTests : IDisposable
                 new[] { "Duplicate Files Removed (2)", "Video File Deleted" },
                 httpHandler.Deliveries.Select(d => d.Title).ToArray());
             var duplicateCard = Assert.Single(httpHandler.Deliveries, d => d.Title.StartsWith("Duplicate", StringComparison.Ordinal));
-            Assert.Equal("dup-1.mkv\ndup-2.mkv", duplicateCard.FilesFieldValue);
+            Assert.Equal("• dup-1.mkv\n• dup-2.mkv", duplicateCard.FilesFieldValue);
         }
         finally
         {
@@ -1824,7 +1971,9 @@ public class EventSubscriberServiceTests : IDisposable
         EventSubscriberService Service) CreateHarness(
             Func<MetiaConfiguration> getConfig,
             IImageManager? imageManager = null,
-            TimeProvider? timeProvider = null)
+            TimeProvider? timeProvider = null,
+            LibraryBaselineService? baseline = null,
+            Func<TimeSpan, CancellationToken, Task>? delay = null)
     {
         var (videoProxy, videoService) = CreateEventProxy<IVideoService>();
         var (releaseProxy, releaseService) = CreateEventProxy<IVideoReleaseService>();
@@ -1845,7 +1994,7 @@ public class EventSubscriberServiceTests : IDisposable
         var webhookClient = new DiscordWebhookClient(
             new HttpClient(httpHandler),
             configProvider,
-            new CapturingLogger<DiscordWebhookClient>());
+            new CapturingLogger<DiscordWebhookClient>()) { DelayAsync = delay ?? Task.Delay };
 
         var logger = new CapturingLogger<EventSubscriberService>();
         var service = new EventSubscriberService(
@@ -1858,7 +2007,8 @@ public class EventSubscriberServiceTests : IDisposable
             webhookClient,
             logger,
             imageManager,
-            timeProvider);
+            timeProvider,
+            baseline);
 
         return (videoProxy, releaseProxy, metadataProxy, httpHandler, logger, templateProvider, service);
     }
@@ -1985,6 +2135,8 @@ public class EventSubscriberServiceTests : IDisposable
         private ManualResetEventSlim? _pauseGate;
         private int _blockedOnce;
         private Exception? _firstRequestException;
+        public ConcurrentQueue<HttpStatusCode> Responses { get; } = new();
+        public int Attempts;
 
         public IReadOnlyList<RecordedDelivery> Deliveries => _deliveries.ToArray();
 
@@ -2010,6 +2162,9 @@ public class EventSubscriberServiceTests : IDisposable
             HttpRequestMessage request,
             CancellationToken cancellationToken)
         {
+            Interlocked.Increment(ref Attempts);
+            if (Responses.TryDequeue(out var status))
+                return new HttpResponseMessage(status);
             var exceptionToThrow = Interlocked.Exchange(ref _firstRequestException, null);
             if (exceptionToThrow is not null)
                 throw exceptionToThrow;

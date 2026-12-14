@@ -19,7 +19,9 @@ public sealed class DiscordWebhookClient
     private const string AttachmentUrlPrefix = "attachment://";
     private const long MaxAttachmentBytes = 4 * 1024 * 1024;
     private static readonly TimeSpan DefaultRetryDelay = TimeSpan.FromSeconds(1);
-    private const int MaxRateLimitRetries = 3;
+    private const int MaxRetries = 3;
+    private static readonly TimeSpan[] TransientDelays = [TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30)];
+    internal Func<TimeSpan, CancellationToken, Task> DelayAsync { get; init; } = Task.Delay;
     private static readonly TimeSpan MaxRetryDelay = TimeSpan.FromSeconds(60);
     private static readonly IReadOnlySet<string> EmptyAttachmentUrls = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     private static readonly HashSet<string> AllowedHosts = new(StringComparer.OrdinalIgnoreCase)
@@ -120,8 +122,17 @@ public sealed class DiscordWebhookClient
         CancellationToken cancellationToken = default) =>
         SendConfiguredAsync(_configurationProvider.Load(), webhookUrl, envelope, cancellationToken);
 
+    internal sealed class AttemptBudget
+    {
+        internal int Attempts { get; set; }
+        internal int TransientRetries { get; set; }
+        internal bool UsePlainJson { get; set; }
+        internal bool Exhausted => Attempts > MaxRetries;
+    }
+
     internal async Task<bool> SendConfiguredAsync(
-        MetiaConfiguration config, string? webhookUrl, NotificationEnvelope envelope, CancellationToken cancellationToken)
+        MetiaConfiguration config, string? webhookUrl, NotificationEnvelope envelope, CancellationToken cancellationToken,
+        Action? waiting = null, Func<bool>? stillCurrent = null, bool retryTransient = true, AttemptBudget? budget = null)
     {
         ArgumentNullException.ThrowIfNull(envelope);
         ArgumentNullException.ThrowIfNull(envelope.Payload);
@@ -135,6 +146,7 @@ public sealed class DiscordWebhookClient
             return false;
         }
 
+        budget ??= new AttemptBudget();
         try
         {
             var payloadToSend = envelope.Payload with
@@ -144,71 +156,85 @@ public sealed class DiscordWebhookClient
             };
             List<LoadedAttachment> loadedAttachments = [];
 
-            if (envelope.Attachments.Count > 0)
+            if (budget.UsePlainJson)
+                payloadToSend = StripUnattachedMedia(payloadToSend, EmptyAttachmentUrls);
+            else
             {
-                loadedAttachments = await LoadAttachmentsAsync(envelope.Attachments, cancellationToken).ConfigureAwait(false);
-            }
-            if (payloadToSend.Embeds?.Any(embed => embed.Author?.IconUrl == DiscordEmbedFormatter.DefaultAuthorIconUrl) == true)
-                loadedAttachments.Add(Symbol.Value);
+                if (envelope.Attachments.Count > 0)
+                {
+                    loadedAttachments = await LoadAttachmentsAsync(envelope.Attachments, cancellationToken).ConfigureAwait(false);
+                }
+                if (payloadToSend.Embeds?.Any(embed => embed.Author?.IconUrl == DiscordEmbedFormatter.DefaultAuthorIconUrl) == true)
+                    loadedAttachments.Add(Symbol.Value);
 
-            if (envelope.Attachments.Count > 0)
-            {
-                var attachedUrls = loadedAttachments
-                    .Select(a => $"{AttachmentUrlPrefix}{a.Descriptor.FileName}")
-                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
-                payloadToSend = StripUnattachedMedia(payloadToSend, attachedUrls);
+                if (envelope.Attachments.Count > 0)
+                {
+                    var attachedUrls = loadedAttachments
+                        .Select(a => $"{AttachmentUrlPrefix}{a.Descriptor.FileName}")
+                        .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    payloadToSend = StripUnattachedMedia(payloadToSend, attachedUrls);
+                }
             }
 
             var json = JsonSerializer.Serialize(payloadToSend, SerializerOptions);
 
-            var response = await PostAsync(webhookUrl, json, loadedAttachments, cancellationToken).ConfigureAwait(false);
-            try
+            var operation = envelope.Trace.Operation;
+            while (!budget.Exhausted)
             {
-                for (var retries = 0;
-                    response.StatusCode == HttpStatusCode.TooManyRequests && retries < MaxRateLimitRetries;
-                    retries++)
+                cancellationToken.ThrowIfCancellationRequested();
+                if (stillCurrent?.Invoke() == false)
                 {
-                    var delay = GetRetryAfterDelay(response);
-                    _logger.LogWarning("Discord webhook rate limited (429); retrying after {DelayMs} ms.", delay.TotalMilliseconds);
-                    await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
-
-                    response.Dispose();
-                    response = await PostAsync(webhookUrl, json, loadedAttachments, cancellationToken).ConfigureAwait(false);
-                }
-
-                if (response.IsSuccessStatusCode)
-                    return true;
-
-                if (loadedAttachments.Count > 0
-                    && response.StatusCode is not (HttpStatusCode.TooManyRequests
-                        or HttpStatusCode.Unauthorized
-                        or HttpStatusCode.Forbidden
-                        or HttpStatusCode.NotFound))
-                {
-                    _logger.LogWarning(
-                        "Discord multipart webhook delivery failed with HTTP status {StatusCode}; falling back to plain JSON without attachments.",
-                        (int)response.StatusCode);
-
-                    var fallbackPayload = StripUnattachedMedia(payloadToSend, EmptyAttachmentUrls);
-                    var fallbackJson = JsonSerializer.Serialize(fallbackPayload, SerializerOptions);
-
-                    using var fallbackResponse = await PostJsonAsync(webhookUrl, fallbackJson, cancellationToken).ConfigureAwait(false);
-                    if (fallbackResponse.IsSuccessStatusCode)
-                        return true;
-
-                    _logger.LogWarning(
-                        "Discord webhook plain-JSON fallback failed with HTTP status {StatusCode}.",
-                        (int)fallbackResponse.StatusCode);
+                    _logger.LogDebug("Metia skipped obsolete delivery operation={Operation}", operation);
                     return false;
                 }
 
-                _logger.LogWarning("Discord webhook delivery failed with HTTP status {StatusCode}.", (int)response.StatusCode);
-                return false;
+                var attempt = ++budget.Attempts;
+                TimeSpan delay;
+                try
+                {
+                    using var response = await PostAsync(webhookUrl, json, loadedAttachments, cancellationToken).ConfigureAwait(false);
+                    LogResponse(operation, attempt, response);
+                    if (response.IsSuccessStatusCode)
+                        return true;
+
+                    var status = response.StatusCode;
+                    if (attempt <= MaxRetries && status == HttpStatusCode.TooManyRequests)
+                        delay = GetRetryAfterDelay(response);
+                    else if (attempt <= MaxRetries && retryTransient && (int)status is >= 500 and < 600 && budget.TransientRetries < TransientDelays.Length)
+                        delay = TransientDelays[budget.TransientRetries++];
+                    else if (attempt <= MaxRetries && loadedAttachments.Count > 0 &&
+                        status is HttpStatusCode.BadRequest or HttpStatusCode.RequestEntityTooLarge or HttpStatusCode.UnsupportedMediaType or HttpStatusCode.UnprocessableEntity)
+                    {
+                        _logger.LogWarning("Metia attachment rejected status={Status} operation={Operation}, falling back to plain JSON",
+                            (int)status, operation);
+                        json = JsonSerializer.Serialize(StripUnattachedMedia(payloadToSend, EmptyAttachmentUrls), SerializerOptions);
+                        loadedAttachments.Clear();
+                        budget.UsePlainJson = true;
+                        continue;
+                    }
+                    else
+                    {
+                        _logger.LogWarning("Discord webhook delivery failed with HTTP status {StatusCode} operation={Operation}", (int)status, operation);
+                        return false;
+                    }
+                    _logger.LogWarning("Metia webhook status={Status} operation={Operation} attempt={Attempt} retry in {DelayMs} ms",
+                        (int)status, operation, attempt, delay.TotalMilliseconds);
+                }
+                catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
+                {
+                    if (!retryTransient || attempt > MaxRetries || budget.TransientRetries >= TransientDelays.Length)
+                    {
+                        _logger.LogError("Metia webhook operation={Operation} failed error={Error}", operation, ex.GetType().Name);
+                        return false;
+                    }
+                    delay = TransientDelays[budget.TransientRetries++];
+                    _logger.LogWarning("Metia webhook error={Error} operation={Operation} attempt={Attempt} retry in {DelayMs} ms",
+                        ex.GetType().Name, operation, attempt, delay.TotalMilliseconds);
+                }
+                waiting?.Invoke();
+                await DelayAsync(delay, cancellationToken).ConfigureAwait(false);
             }
-            finally
-            {
-                response.Dispose();
-            }
+            return false;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -217,10 +243,14 @@ public sealed class DiscordWebhookClient
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
-            _logger.LogError(ex, "Discord webhook delivery failed due to a network or timeout error.");
+            _logger.LogError("Metia webhook operation={Operation} failed error={Error}", envelope.Trace.Operation, ex.GetType().Name);
             return false;
         }
     }
+
+    private void LogResponse(Guid operation, int attempt, HttpResponseMessage response) =>
+        _logger.LogDebug("Metia webhook operation={Operation} attempt={Attempt} status={Status}",
+            operation, attempt, (int)response.StatusCode);
 
     private Task<HttpResponseMessage> PostAsync(
         string webhookUrl,
@@ -286,7 +316,7 @@ public sealed class DiscordWebhookClient
 
             if (string.IsNullOrWhiteSpace(attachment.LocalPath) || !File.Exists(attachment.LocalPath))
             {
-                _logger.LogWarning("Skipping missing Discord attachment {FileName}.", attachment.FileName);
+                _logger.LogWarning("Skipping missing Discord attachment.");
                 continue;
             }
 
@@ -303,8 +333,7 @@ public sealed class DiscordWebhookClient
                 if (stream.Length == 0 || stream.Length > MaxAttachmentBytes)
                 {
                     _logger.LogWarning(
-                        "Skipping Discord attachment {FileName} with invalid size ({ByteLength} bytes).",
-                        attachment.FileName,
+                        "Skipping Discord attachment with invalid size ({ByteLength} bytes).",
                         stream.Length);
                     continue;
                 }
@@ -319,7 +348,7 @@ public sealed class DiscordWebhookClient
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {
-                _logger.LogWarning(ex, "Skipping unreadable Discord attachment {FileName}.", attachment.FileName);
+                _logger.LogWarning("Skipping unreadable Discord attachment error={Error}", ex.GetType().Name);
             }
         }
 

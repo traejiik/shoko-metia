@@ -225,12 +225,13 @@ public static class DiscordEmbedFormatter
         };
 
         var fields = new List<DiscordEmbedField>();
-        var names = items
+        var fileLines = items
             .Where(item => !string.IsNullOrWhiteSpace(item.FileName))
             .Select(item => item.FileName!.Trim())
             .Order(StringComparer.InvariantCultureIgnoreCase)
+            .Select(name => $"• {name.ReplaceLineEndings(" ")}")
             .ToList();
-        AddFieldIfNotEmpty(fields, "Files", JoinNamesWithinFieldLimit(names));
+        AddFieldIfNotEmpty(fields, "Files", JoinFileLinesWithinFieldLimit(fileLines));
 
         var totalSize = items.Where(item => item.FileSizeBytes > 0).Sum(item => item.FileSizeBytes);
         if (totalSize > 0)
@@ -249,19 +250,19 @@ public static class DiscordEmbedFormatter
             fields: fields);
     }
 
-    private static string JoinNamesWithinFieldLimit(IReadOnlyList<string> names)
+    private static string JoinFileLinesWithinFieldLimit(IReadOnlyList<string> fileLines)
     {
-        var joined = string.Join('\n', names);
+        var joined = string.Join('\n', fileLines);
         if (joined.Length <= TemplateRenderer.MaxFieldValueLength)
             return joined;
 
         var builder = new System.Text.StringBuilder();
         var included = 0;
-        while (included < names.Count)
+        while (included < fileLines.Count)
         {
-            var remainingAfter = names.Count - included - 1;
+            var remainingAfter = fileLines.Count - included - 1;
             var separatorLength = included == 0 ? 0 : 1;
-            var projectedLength = builder.Length + separatorLength + names[included].Length
+            var projectedLength = builder.Length + separatorLength + fileLines[included].Length
                 + 1 + MoreLine(remainingAfter).Length;
             if (projectedLength > TemplateRenderer.MaxFieldValueLength)
                 break;
@@ -269,14 +270,14 @@ public static class DiscordEmbedFormatter
             if (included > 0)
                 builder.Append('\n');
 
-            builder.Append(names[included]);
+            builder.Append(fileLines[included]);
             included++;
         }
 
         if (included > 0)
             builder.Append('\n');
 
-        return builder.Append(MoreLine(names.Count - included)).ToString();
+        return builder.Append(MoreLine(fileLines.Count - included)).ToString();
     }
 
     private static string MoreLine(int hiddenCount) =>

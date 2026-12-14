@@ -65,6 +65,9 @@ public class MetiaConfiguration : IPluginConfiguration, IConfigurationWithMigrat
     /// </summary>
     public BatchingConfiguration Batching { get; set; } = new();
 
+    /// <summary>Lifecycle, duplicate prevention, and history settings.</summary>
+    public NotificationOptions NotificationBehaviour { get; set; } = new();
+
     /// <summary>
     /// Moves the flat <c>Notify*</c> and <c>Batching*</c> keys, written while the settings were edited through the
     /// plugin catalog gear, back into <see cref="EnabledEvents"/> and <see cref="Batching"/>.
@@ -164,6 +167,9 @@ public class MetiaConfiguration : IPluginConfiguration, IConfigurationWithMigrat
             }
         }
 
+        foreach (var (key, messages) in (config.NotificationBehaviour ?? new()).Validate())
+            errors[$"{nameof(NotificationBehaviour)}.{key}"] = messages;
+
         return errors;
     }
 
@@ -200,7 +206,7 @@ public class MetiaConfiguration : IPluginConfiguration, IConfigurationWithMigrat
         }
         catch (Exception ex)
         {
-            context.Logger.LogError(ex, "Unexpected error while resetting notification templates.");
+            context.Logger.LogError("Failed to reset notification templates error={Error}", ex.GetType().Name);
             return new("An unexpected error occurred while resetting notification templates.", DisplayColorTheme.Danger);
         }
     }
@@ -230,7 +236,7 @@ public class MetiaConfiguration : IPluginConfiguration, IConfigurationWithMigrat
                 context.Configuration?.InstanceName);
 
             using var cts = new CancellationTokenSource(timeout);
-            var sent = client.SendConfiguredAsync(context.Configuration!, webhookUrl, envelope, cts.Token)
+            var sent = client.SendConfiguredAsync(context.Configuration!, webhookUrl, envelope, cts.Token, retryTransient: false)
                 .GetAwaiter()
                 .GetResult();
 
@@ -244,7 +250,7 @@ public class MetiaConfiguration : IPluginConfiguration, IConfigurationWithMigrat
         }
         catch (Exception ex)
         {
-            context.Logger.LogError(ex, "Unexpected error while sending Discord test notification.");
+            context.Logger.LogError("Failed to send Discord test notification error={Error}", ex.GetType().Name);
             return new("An unexpected error occurred while sending the test notification.", DisplayColorTheme.Danger);
         }
     }

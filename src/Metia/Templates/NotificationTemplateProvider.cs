@@ -97,9 +97,8 @@ public sealed class NotificationTemplateProvider
             catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or NotSupportedException)
             {
                 _logger.LogWarning(
-                    ex,
-                    "Failed to load notification templates from {TemplatesFilePath}; using fallback templates.",
-                    TemplatesFilePath);
+                    "Failed to load notification templates. Using fallback templates. Error={Error}",
+                    ex.GetType().Name);
                 return _cachedTemplates ?? NotificationTemplateSet.CreateDefaults();
             }
         }
@@ -228,6 +227,10 @@ public sealed class NotificationTemplateProvider
         loaded.EpisodeMatched ??= defaults.EpisodeMatched;
         loaded.MovieMatched ??= defaults.MovieMatched;
         loaded.EpisodesBatched ??= defaults.EpisodesBatched;
+        // Update the previous default title on load. The expanded token remains
+        // available for custom titles and fields that reference it.
+        if (loaded.EpisodesBatched.Title == "{embed.title}")
+            loaded.EpisodesBatched.Title = defaults.EpisodesBatched.Title;
         loaded.SeriesAdded ??= defaults.SeriesAdded;
         loaded.ManualInteractionNeeded ??= defaults.ManualInteractionNeeded;
 
@@ -261,7 +264,7 @@ public sealed class NotificationTemplateProvider
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            _logger.LogWarning(ex, "Failed to write notification templates to {TemplatesFilePath}.", TemplatesFilePath);
+            _logger.LogWarning("Failed to write notification templates error={Error}", ex.GetType().Name);
             return false;
         }
         finally
@@ -274,7 +277,7 @@ public sealed class NotificationTemplateProvider
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    _logger.LogDebug(ex, "Failed to delete temporary template file {TempPath}.", tempPath);
+                    _logger.LogDebug("Failed to delete temporary template file error={Error}", ex.GetType().Name);
                 }
             }
         }
