@@ -1,82 +1,4 @@
-# ==========================================
-# .NET / C# Core Artifacts
-# ==========================================
-[Bb]in/
-[Oo]bj/
-ms_build_check_*.vsimporter
-*.user
-*.userosscache
-*.sln.docstates
-
-# Avoid committing compiled DLLs/PDBs in your source folder
-src/**/bin/
-src/**/obj/
-
-# ==========================================
-# Submodule Local Build Protection
-# ==========================================
-# Even though submodules have their own tracking, this prevents local 
-# compilation artifacts of ShokoServer from cluttering your root git status.
-external/ShokoServer/**/bin/
-external/ShokoServer/**/obj/
-external/ShokoServer/artifacts/
-
-# ==========================================
-# IDEs and Editors (Antigravity / VS Code / Rider)
-# ==========================================
-.vscode/
-!.vscode/extensions.json
-.idea/
-*.suo
-*.ntvs*
-*.njsproj
-*.sln.targets
-.antigravity/
-
-# ==========================================
-# OS & Environment Quirks (Windows & WSL/Linux)
-# ==========================================
-# Windows junk
-Thumbs.db
-ehthumbs.db
-Desktop.ini
-$RECYCLE.BIN/
-
-# Linux / WSL junk
-.DS_Store
-.directory
-*~
-
-# ==========================================
-# Frontend / WebUI (If applicable later)
-# ==========================================
-node_modules/
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-.eslintcache
-
-# ==========================================
-# User-Specific / Secrets / Local Publishing
-# ==========================================
-*.local.json
-appsettings.Development.json
-.env
-
-# ==========================================
-# AI Agent Workspaces
-# ==========================================
-.scratch/
-
-# Local development, CI and release outputs
-/packages/
-/dist/
-/test-results/
-TestResults/
-__pycache__/
-*.received.txt
-
-# Local agent instructions and planning
+# Agent instructions and local planning
 AGENTS.md
 CLAUDE.md
 /docs/superpowers/
@@ -84,5 +6,24 @@ graphify-out/
 .claude/
 .codex/
 
-# Optional rendered artwork
+# Build, test and release output
+bin/
+obj/
+TestResults/
+/dist/
+__pycache__/
+
+# Editor, OS and secrets
+.vs/
+.vscode/
+.idea/
+*.user
+.DS_Store
+.env
+.env.*
+
+# Branding exports
 /docs/assets/branding/generated/
+
+# This plugin
+/test-results/
