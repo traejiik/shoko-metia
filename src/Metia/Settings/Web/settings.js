@@ -403,12 +403,13 @@ function updateDirtyState() {
   if (!state.cleanSnapshot) return;
   const dirty = normalizeForComparison(buildPayload()) !== state.cleanSnapshot;
   state.settingsDirty = dirty;
-  els.settingsSaveBar.classList.toggle('hidden', !dirty);
+  const anySettingsDirty = dirty || behaviourDirty();
+  els.settingsSaveBar.classList.toggle('hidden', !anySettingsDirty);
   syncBehaviourControls();
   refreshDirtyBadge();
   if (!state.busy) {
-    els.saveBtn.disabled = !dirty;
-    els.discardBtn.disabled = !dirty;
+    els.saveBtn.disabled = !anySettingsDirty;
+    els.discardBtn.disabled = !anySettingsDirty;
   }
 }
 
@@ -660,27 +661,6 @@ function syncBehaviourControls() {
     document.getElementById(`behaviour-${id}-field`).classList.toggle('hidden', !values.PreventDuplicates);
   }
   document.getElementById('behaviour-protect-warning').classList.toggle('hidden', values.ProtectExistingLibrary);
-  for (const id of ['behaviour-save', 'behaviour-discard']) {
-    document.getElementById(id).disabled = state.busy || !behaviourDirty();
-  }
-}
-
-async function saveBehaviour() {
-  if (state.busy || !behaviourDirty()) return;
-  setBusy(true);
-  try {
-    const saved = await apiFetch(BEHAVIOUR_PATH, { method: 'PUT', body: JSON.stringify(readBehaviour()) });
-    state.loadedConfig.NotificationBehaviour = saved.NotificationBehaviour;
-    applyBehaviour(saved.NotificationBehaviour);
-    showBanner('Important', 'Notification Behaviour saved', saved.RestartRequired
-      ? ['Restart Shoko to apply the history storage setting.'] : []);
-  } catch (error) {
-    const lines = formatValidationErrors(error.data?.Errors);
-    if (lines.length > 0) showBanner('Danger', 'Validation failed', lines);
-    else handleAuthOrError(error);
-  } finally {
-    setBusy(false);
-  }
 }
 
 function showHistoryConfirmation(action) {
@@ -711,11 +691,23 @@ async function saveConfiguration(event) {
   if (state.busy || !state.configId) return;
   clearBanner();
   clearBatchingFieldErrors();
-  if (!validateBatchingInputs()) return;
+  const behaviourChanged = behaviourDirty();
+  if (state.settingsDirty && !validateBatchingInputs()) return;
   setBusy(true);
   try {
+    if (behaviourChanged && !state.settingsDirty) {
+      const saved = await apiFetch(BEHAVIOUR_PATH, { method: 'PUT', body: JSON.stringify(readBehaviour()) });
+      state.loadedConfig.NotificationBehaviour = saved.NotificationBehaviour;
+      applyBehaviour(saved.NotificationBehaviour);
+      showBanner('Important', 'Settings saved', saved.RestartRequired
+        ? ['Restart Shoko to apply the history storage setting.'] : []);
+      return;
+    }
+
     const payload = buildPayload();
-    if (state.loadedConfig.NotificationBehaviour) {
+    if (behaviourChanged) {
+      payload.NotificationBehaviour = readBehaviour();
+    } else if (state.loadedConfig.NotificationBehaviour) {
       payload.NotificationBehaviour = state.loadedConfig.NotificationBehaviour;
     }
     const result = await apiFetch(`/Configuration/${encodeURIComponent(state.configId)}`, {
@@ -724,12 +716,12 @@ async function saveConfiguration(event) {
     });
     const ok = await renderActionResult(result, 'Settings saved.');
     if (ok && !(result && result.Refresh)) {
-      const behaviour = behaviourDirty() ? readBehaviour() : null;
       await discoverAndLoad(true);
-      if (behaviour) applyBehaviour(behaviour);
     }
-  } catch (err) {
-    handleAuthOrError(err);
+  } catch (error) {
+    const lines = formatValidationErrors(error.data?.Errors);
+    if (lines.length > 0) showBanner('Danger', 'Validation failed', lines);
+    else handleAuthOrError(error);
   } finally {
     setBusy(false);
   }
@@ -856,23 +848,13 @@ function wireEvents() {
   els.discardBtn.addEventListener('click', () => {
     if (!state.loadedConfig) return;
     clearBanner();
-    const behaviour = readBehaviour();
     applyConfigToForm(state.loadedConfig);
-    applyBehaviour(behaviour);
-    refreshDirtyBadge();
   });
 
   for (const { input } of BEHAVIOUR_FIELDS) {
-    input.addEventListener('input', () => {
-      syncBehaviourControls();
-      refreshDirtyBadge();
-    });
+    input.addEventListener('input', updateDirtyState);
+    input.addEventListener('change', updateDirtyState);
   }
-  document.getElementById('behaviour-save').addEventListener('click', saveBehaviour);
-  document.getElementById('behaviour-discard').addEventListener('click', () => {
-    applyBehaviour(state.loadedConfig?.NotificationBehaviour);
-    refreshDirtyBadge();
-  });
   for (const action of Object.keys(HISTORY_MESSAGES)) {
     document.getElementById(`history-${action}`).addEventListener('click', () => showHistoryConfirmation(action));
   }

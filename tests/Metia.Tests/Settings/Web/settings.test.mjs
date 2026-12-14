@@ -2185,12 +2185,14 @@ test('behaviour controls follow match policy and save only the behaviour group',
   assert.equal(el('behaviour-legacy-field').classList.contains('hidden'), false);
   assert.equal(el('behaviour-corrections-field').classList.contains('hidden'), true);
   fireInput(el('behaviour-legacy'), '45');
-  el('behaviour-save').dispatchEvent({ type: 'click' });
+  assert.equal(el('settings-save-bar').classList.contains('hidden'), false);
+  el('settings-form').dispatchEvent({ type: 'submit' });
   await harness.flush();
   assert.equal(payload.LegacyWindowMinutes, 45);
   assert.equal(payload.MatchPolicy, 'LegacyAgeFilter');
   assert.equal(Object.keys(payload).length, 9);
-  assert.equal(el('behaviour-save').disabled, true);
+  assert.equal(el('save-btn').disabled, true);
+  assert.equal(el('settings-save-bar').classList.contains('hidden'), true);
 });
 
 test('history actions require confirmation and cancellation sends no request', async () => {
@@ -2211,4 +2213,29 @@ test('history actions require confirmation and cancellation sends no request', a
   assert.equal(calls.length, 1);
   assert.ok(calls[0][0].endsWith('/History/clear-delivery'));
   assert.deepEqual(calls[0][1], { Confirm: true });
+});
+
+test('the sticky settings bar discards Behaviour and saves mixed edits in one request', async () => {
+  const writes = [];
+  const config = defaultConfig();
+  const harness = createAppHarness({ sessionApiKey: 'admin', config, onConfigPut: body => {
+    writes.push(body);
+    Object.assign(config, body);
+    return jsonResponse({});
+  } });
+  await harness.flush();
+  const el = id => harness.byId.get(id);
+  fireInput(el('behaviour-policy'), 'NewImportsOnly');
+  el('discard-btn').dispatchEvent({ type: 'click' });
+  assert.equal(el('behaviour-policy').value, 'NewImportsAndResolved');
+  assert.equal(el('settings-save-bar').classList.contains('hidden'), true);
+
+  fireInput(el('behaviour-policy'), 'NewImportsOnly');
+  fireInput(el('instance-name'), 'Review instance');
+  el('settings-form').dispatchEvent({ type: 'submit' });
+  await harness.flush();
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].NotificationBehaviour.MatchPolicy, 'NewImportsOnly');
+  assert.equal(writes[0].InstanceName, 'Review instance');
+  assert.equal(el('settings-save-bar').classList.contains('hidden'), true);
 });
