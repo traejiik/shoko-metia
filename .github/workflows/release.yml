@@ -58,13 +58,14 @@ jobs:
           dotnet test tests/Metia.Tests/Metia.Tests.csproj
           --configuration Release --no-build --logger trx
           --results-directory test-results
+      # GitHub starts the notes with an HTML comment; Shoko's upgrade dialog shows it as text, so drop it.
       - name: Generate changelog from merged pull requests
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_REPOSITORY: ${{ github.repository }}
         run: >-
           gh api --method POST "repos/$RELEASE_REPOSITORY/releases/generate-notes"
-          -f tag_name="$RELEASE_TAG" --jq '.body'
+          -f tag_name="$RELEASE_TAG" --jq '.body | sub("^\\s*(<!--.*?-->\\s*)+"; "")'
           > "$RUNNER_TEMP/metia-changelog.md"
       - name: Package Shoko plugin and release manifest
         working-directory: src/Metia
