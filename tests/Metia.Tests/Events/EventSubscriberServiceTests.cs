@@ -1148,7 +1148,7 @@ public partial class EventSubscriberServiceTests : IDisposable
             await httpHandler.WaitForRequestCountAsync(1);
 
             var delivery = Assert.Single(httpHandler.Deliveries);
-            Assert.Equal("Frieren · Episodes 1–3", delivery.Title);
+            Assert.Equal("Frieren", delivery.Title);
             Assert.Equal("3 Episodes Matched", delivery.Description);
         }
         finally
@@ -1419,7 +1419,7 @@ public partial class EventSubscriberServiceTests : IDisposable
 
             var delivery = Assert.Single(httpHandler.Deliveries);
             Assert.Equal("Video Files Relocated (2)", delivery.Title);
-            Assert.Equal("Show - 01.mkv\nShow - 02.mkv", delivery.FilesFieldValue);
+            Assert.Equal("• Show - 01.mkv\n• Show - 02.mkv", delivery.FilesFieldValue);
         }
         finally
         {
@@ -1454,7 +1454,7 @@ public partial class EventSubscriberServiceTests : IDisposable
 
             var delivery = Assert.Single(httpHandler.Deliveries);
             Assert.Equal("Video Files Detected (2)", delivery.Title);
-            Assert.Equal("Show - 01.mkv\nShow - 02.mkv", delivery.FilesFieldValue);
+            Assert.Equal("• Show - 01.mkv\n• Show - 02.mkv", delivery.FilesFieldValue);
         }
         finally
         {
@@ -1505,7 +1505,7 @@ public partial class EventSubscriberServiceTests : IDisposable
             Assert.DoesNotContain(logger.Entries, x => x.Message.Contains("Ep01.mkv"));
             var firstDelivery = Assert.Single(httpHandler.Deliveries);
             Assert.Equal("Video Files Detected (2)", firstDelivery.Title);
-            Assert.Equal("Ep01.mkv\nEp02.mkv", firstDelivery.FilesFieldValue);
+            Assert.Equal("• Ep01.mkv\n• Ep02.mkv", firstDelivery.FilesFieldValue);
 
             // Burst 2: 45s later (still within 10m window) — same paths must be suppressed.
             fakeTime.Advance(TimeSpan.FromSeconds(45));
@@ -1674,7 +1674,7 @@ public partial class EventSubscriberServiceTests : IDisposable
 
             var delivery = Assert.Single(httpHandler.Deliveries);
             Assert.Equal("Manual Interaction Needed (3)", delivery.Title);
-            Assert.Equal("Show - 01.mkv\nShow - 02.mkv\nShow - 03.mkv", delivery.FilesFieldValue);
+            Assert.Equal("• Show - 01.mkv\n• Show - 02.mkv\n• Show - 03.mkv", delivery.FilesFieldValue);
         }
         finally
         {
@@ -1729,7 +1729,7 @@ public partial class EventSubscriberServiceTests : IDisposable
 
             var delivery = Assert.Single(httpHandler.Deliveries);
             Assert.Equal("Releases Deleted (3)", delivery.Title);
-            Assert.Equal("Show - 01.mkv\nShow - 02.mkv\nShow - 03.mkv", delivery.FilesFieldValue);
+            Assert.Equal("• Show - 01.mkv\n• Show - 02.mkv\n• Show - 03.mkv", delivery.FilesFieldValue);
         }
         finally
         {
@@ -1821,7 +1821,7 @@ public partial class EventSubscriberServiceTests : IDisposable
 
             var delivery = Assert.Single(httpHandler.Deliveries);
             Assert.Equal("Video Files Deleted (2)", delivery.Title);
-            Assert.Equal("Show - 01.mkv\nShow - 02.mkv", delivery.FilesFieldValue);
+            Assert.Equal("• Show - 01.mkv\n• Show - 02.mkv", delivery.FilesFieldValue);
         }
         finally
         {
@@ -1882,7 +1882,7 @@ public partial class EventSubscriberServiceTests : IDisposable
                 new[] { "Duplicate Files Removed (2)", "Video File Deleted" },
                 httpHandler.Deliveries.Select(d => d.Title).ToArray());
             var duplicateCard = Assert.Single(httpHandler.Deliveries, d => d.Title.StartsWith("Duplicate", StringComparison.Ordinal));
-            Assert.Equal("dup-1.mkv\ndup-2.mkv", duplicateCard.FilesFieldValue);
+            Assert.Equal("• dup-1.mkv\n• dup-2.mkv", duplicateCard.FilesFieldValue);
         }
         finally
         {

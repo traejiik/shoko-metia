@@ -464,7 +464,7 @@ function templatesResponse() {
     EpisodeMatched: mediaMatchedTemplate('{episode.overview}'),
     MovieMatched: mediaMatchedTemplate('{series.overview}'),
     EpisodesBatched: {
-      Title: '{embed.title}',
+      Title: '{batch.title}',
       Description: '{embed.status}',
       Color: '#57F287',
       ShowPoster: true,
@@ -542,6 +542,7 @@ function templatesResponse() {
       EpisodesBatched: {
         'embed.title': "Frieren: Beyond Journey's End (2023)",
         'embed.status': '12 Episodes Matched',
+        'batch.title': "Frieren: Beyond Journey's End",
         'batch.episodes': 'E01-E12',
         'batch.total_size': '16.8 GB',
         'batch.qualities': 'BluRay-1080p',
@@ -1048,7 +1049,7 @@ test('card selector shows each card in the editor and previews its title from th
   const expectedByCard = {
     EpisodeMatched: ['{embed.title}', "Frieren: Beyond Journey's End (2023)"],
     MovieMatched: ['{embed.title}', 'Suzume (2022)'],
-    EpisodesBatched: ['{embed.title}', "Frieren: Beyond Journey's End (2023)"],
+    EpisodesBatched: ['{batch.title}', "Frieren: Beyond Journey's End"],
     SeriesAdded: ['Added: {series.title}', 'Added: Frieren'],
     ManualInteractionNeeded: ['{embed.title}', 'Frieren - 01.mkv'],
   };

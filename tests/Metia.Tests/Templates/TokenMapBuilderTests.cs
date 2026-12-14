@@ -918,6 +918,7 @@ public class TokenMapBuilderTests
         var tokens = builder.BuildForEpisodesBatched(items, "https://shoko.example.com");
 
         Assert.Equal("Frieren: Beyond Journey's End · Episodes 1–5, 7 · Special 1", tokens["embed.title"]);
+        Assert.Equal("Frieren: Beyond Journey's End", tokens["batch.title"]);
         Assert.Equal("7 Episodes Matched", tokens["embed.status"]);
         Assert.Equal("https://shoko.example.com/webui/collection/series/42", tokens["embed.url"]);
         Assert.Equal("7", tokens["batch.count"]);

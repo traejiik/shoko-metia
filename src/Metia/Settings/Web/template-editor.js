@@ -14,7 +14,7 @@ const TOKEN_GROUPS = [
     title: 'Episode & TMDB',
     tokens: ['episode.code', 'episode.title', 'episode.overview', 'episode.air_date', 'tmdb.season', 'tmdb.episode', 'tmdb.season_padded', 'tmdb.episode_padded']
   },
-  { title: 'Batch', tokens: ['batch.count', 'batch.episodes', 'batch.total_size', 'batch.groups', 'batch.qualities'] },
+  { title: 'Batch', tokens: ['batch.title', 'batch.count', 'batch.episodes', 'batch.total_size', 'batch.groups', 'batch.qualities'] },
   {
     title: 'Media',
     tokens: ['media.source', 'media.resolution', 'media.hdr', 'media.quality', 'media.video_codec', 'media.audio_codec', 'media.audio_channels', 'media.codecs', 'media.languages', 'media.subtitles']

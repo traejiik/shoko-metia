@@ -82,6 +82,7 @@ public sealed partial class TokenMapBuilder
                 ["series.", "link", "embed.url"],
                 ("embed.title", "Frieren: Beyond Journey's End · Season 1 · Episodes 1–12"),
                 ("embed.status", "12 Episodes Matched"),
+                ("batch.title", episode["series.title"] ?? "Unknown"),
                 ("batch.count", "12"),
                 ("batch.episodes", "E01–E12"),
                 ("batch.total_size", "16.8 GB"),

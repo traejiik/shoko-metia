@@ -226,6 +226,37 @@ public class NotificationTemplateProviderTests
         }
     }
 
+    [Theory]
+    [InlineData("{embed.title}", "{batch.title}")]
+    [InlineData("New in {embed.title}", "New in {embed.title}")]
+    public void GetTemplates_ShortensOnlyThePreviousDefaultBatchTitle(string savedTitle, string expectedTitle)
+    {
+        var tempDir = Directory.CreateTempSubdirectory("metia-templates-");
+        try
+        {
+            var filePath = Path.Combine(tempDir.FullName, "templates.json");
+            var templates = NotificationTemplateSet.CreateDefaults();
+            templates.EpisodesBatched.Title = savedTitle;
+            templates.EpisodesBatched.Fields = [new() { Name = "My field", Value = "{embed.title}", Inline = true }];
+            var json = JsonSerializer.Serialize(templates);
+            File.WriteAllText(filePath, json);
+            var provider = new NotificationTemplateProvider(filePath, new CapturingLogger<NotificationTemplateProvider>());
+
+            var loaded = provider.GetTemplates().EpisodesBatched;
+
+            Assert.Equal(expectedTitle, loaded.Title);
+            var field = Assert.Single(loaded.Fields);
+            Assert.Equal("My field", field.Name);
+            Assert.Equal("{embed.title}", field.Value);
+            Assert.True(field.Inline);
+            Assert.Equal(json, File.ReadAllText(filePath));
+        }
+        finally
+        {
+            tempDir.Delete(recursive: true);
+        }
+    }
+
     [Fact]
     public void GetTemplates_WhenMissing_IncludesEpisodesBatchedDefaults()
     {
@@ -238,7 +269,7 @@ public class NotificationTemplateProviderTests
             var templates = provider.GetTemplates();
 
             Assert.NotNull(templates.EpisodesBatched);
-            Assert.Equal("{embed.title}", templates.EpisodesBatched.Title);
+            Assert.Equal("{batch.title}", templates.EpisodesBatched.Title);
             Assert.Equal("{embed.status}", templates.EpisodesBatched.Description);
             Assert.Equal("#57F287", templates.EpisodesBatched.Color);
             Assert.True(templates.EpisodesBatched.ShowPoster);
@@ -316,7 +347,7 @@ public class NotificationTemplateProviderTests
             Assert.Equal("Custom Manual", loaded.ManualInteractionNeeded.Title);
 
             Assert.NotNull(loaded.EpisodesBatched);
-            Assert.Equal("{embed.title}", loaded.EpisodesBatched.Title);
+            Assert.Equal("{batch.title}", loaded.EpisodesBatched.Title);
             Assert.Equal("{embed.status}", loaded.EpisodesBatched.Description);
             Assert.Equal("#57F287", loaded.EpisodesBatched.Color);
             Assert.Equal(6, loaded.EpisodesBatched.Fields.Count);

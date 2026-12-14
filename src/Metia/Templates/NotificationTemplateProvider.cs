@@ -227,6 +227,10 @@ public sealed class NotificationTemplateProvider
         loaded.EpisodeMatched ??= defaults.EpisodeMatched;
         loaded.MovieMatched ??= defaults.MovieMatched;
         loaded.EpisodesBatched ??= defaults.EpisodesBatched;
+        // Update the previous default title on load. The expanded token remains
+        // available for custom titles and fields that reference it.
+        if (loaded.EpisodesBatched.Title == "{embed.title}")
+            loaded.EpisodesBatched.Title = defaults.EpisodesBatched.Title;
         loaded.SeriesAdded ??= defaults.SeriesAdded;
         loaded.ManualInteractionNeeded ??= defaults.ManualInteractionNeeded;
 
