@@ -14,6 +14,24 @@
   "icon_url": "https://raw.githubusercontent.com/traejiik/shoko-metia/development/docs/assets/branding/metia-icon.svg",
   "releases": [
     {
+      "version": "1.3.0",
+      "tag": "v1.3.0",
+      "released_at": "2026-12-17T19:05:53.51878Z",
+      "channel": "Stable",
+      "release_notes": "## What's Changed\n### Features\n* Notify when plugins change or Shoko needs a restart by @traejiik in https://github.com/traejiik/shoko-metia/pull/17\n### Fixes\n* Leave GitHub's comment out of Metia's release notes by @traejiik in https://github.com/traejiik/shoko-metia/pull/13\n### Documentation\n* Shorten the README, credit ShokoDenDen and add a guide by @traejiik in https://github.com/traejiik/shoko-metia/pull/15\n* Credit ShokoDenDen without pinning a commit by @traejiik in https://github.com/traejiik/shoko-metia/pull/16\n\n\n**Full Changelog**: https://github.com/traejiik/shoko-metia/compare/v1.2.0...v1.3.0",
+      "dependencies": [],
+      "archives": [
+        {
+          "runtime": "any",
+          "abstraction": "6.0.1",
+          "url": "https://github.com/traejiik/shoko-metia/releases/download/v1.3.0/Metia-v1.3.0-any.zip",
+          "checksum": "sha256:5d86198967338985059d7c2e21b1c80bc94f30cd6d39b82dbe41b64365f07acf",
+          "packed_size": 251768,
+          "unpacked_size": 612963
+        }
+      ]
+    },
+    {
       "version": "1.2.0",
       "tag": "v1.2.0",
       "released_at": "2026-12-14T03:25:18.1587007Z",
