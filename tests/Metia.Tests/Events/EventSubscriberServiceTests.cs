@@ -14,6 +14,8 @@ using Shoko.Abstractions.Metadata.Events;
 using Shoko.Abstractions.Metadata.Image;
 using Shoko.Abstractions.Metadata.Services;
 using Shoko.Abstractions.Metadata.Shoko;
+using Shoko.Abstractions.Core.Services;
+using Shoko.Abstractions.Plugin;
 using Shoko.Abstractions.Video;
 using Shoko.Abstractions.Video.Events;
 using Shoko.Abstractions.Video.Hashing;
@@ -1973,7 +1975,10 @@ public partial class EventSubscriberServiceTests : IDisposable
             IImageManager? imageManager = null,
             TimeProvider? timeProvider = null,
             LibraryBaselineService? baseline = null,
-            Func<TimeSpan, CancellationToken, Task>? delay = null)
+            Func<TimeSpan, CancellationToken, Task>? delay = null,
+            IPluginPackageManager? packageManager = null,
+            IPluginManager? pluginManager = null,
+            ISystemService? systemService = null)
     {
         var (videoProxy, videoService) = CreateEventProxy<IVideoService>();
         var (releaseProxy, releaseService) = CreateEventProxy<IVideoReleaseService>();
@@ -2008,7 +2013,10 @@ public partial class EventSubscriberServiceTests : IDisposable
             logger,
             imageManager,
             timeProvider,
-            baseline);
+            baseline,
+            packageManager,
+            pluginManager,
+            systemService);
 
         return (videoProxy, releaseProxy, metadataProxy, httpHandler, logger, templateProvider, service);
     }
@@ -2270,6 +2278,7 @@ public partial class EventSubscriberServiceTests : IDisposable
     private class EventRaisingProxy<T> : DispatchProxy where T : class
     {
         private readonly Dictionary<string, Delegate?> _handlers = new();
+        public Func<MethodInfo, object?>? InvokeMethod { get; set; }
 
         public bool HasSubscribers(string eventName) =>
             _handlers.TryGetValue(eventName, out var handler) && handler is not null;
@@ -2282,8 +2291,10 @@ public partial class EventSubscriberServiceTests : IDisposable
 
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
         {
-            if (targetMethod is null || args is not [Delegate del])
+            if (targetMethod is null)
                 return null;
+            if (args is not [Delegate del])
+                return InvokeMethod?.Invoke(targetMethod);
 
             if (targetMethod.Name.StartsWith("add_", StringComparison.Ordinal))
             {

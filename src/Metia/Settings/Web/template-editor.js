@@ -566,8 +566,14 @@ function renderPreview() {
     els.embedPreview.replaceChildren();
     return;
   }
-  const template = activeDraft();
-  const tokens = templates.sampleTokens[templates.activeCard] || {};
+  const sample = templates.serverEventPreviews[els.previewSource.value];
+  const template = sample ? {
+    Title: sample.title,
+    Description: sample.description,
+    Color: formatHexColour(sample.color),
+    Fields: (sample.fields || []).map(field => ({ Name: field.name, Value: field.value, Inline: field.inline }))
+  } : activeDraft();
+  const tokens = sample ? {} : templates.sampleTokens[templates.activeCard] || {};
   const sender = previewSender();
   const time = formatDiscordTime(new Date());
 
@@ -579,13 +585,12 @@ function renderPreview() {
     createPreviewElement('span', 'dc-app-tag', '', 'APP'),
     createPreviewElement('span', 'dc-time', '', time)
   );
-  body.append(header, createPreviewEmbed(template, tokens, time));
+  body.append(header, createPreviewEmbed(template, tokens, time, !sample && activeCardHasArtwork()));
   message.append(createPreviewImage('dc-avatar', sender.avatarUrl), body);
   els.embedPreview.replaceChildren(message);
 }
 
-function createPreviewEmbed(template, tokens, time) {
-  const artwork = activeCardHasArtwork();
+function createPreviewEmbed(template, tokens, time, artwork) {
   const showPoster = artwork && template.ShowPoster;
   const showBackdrop = artwork && template.ShowBackdrop;
   const embed = createPreviewElement('div', showPoster ? 'dc-embed has-poster' : 'dc-embed', 'preview-embed');
@@ -786,6 +791,8 @@ async function loadTemplates(preserveBanner = false) {
     const templates = state.templates;
     templates.saved = normaliseTemplateSet(data.Templates);
     templates.sampleTokens = data.SampleTokens && typeof data.SampleTokens === 'object' ? data.SampleTokens : {};
+    templates.serverEventPreviews = data.ServerEventPreviews || {};
+    els.previewSourceField.classList.toggle('hidden', Object.keys(templates.serverEventPreviews).length === 0);
     templates.loaded = true;
     renderActiveTab();
     resetDraftFromSaved();
@@ -797,6 +804,7 @@ async function loadTemplates(preserveBanner = false) {
 }
 
 function wireTemplateEvents() {
+  els.previewSource.addEventListener('change', renderPreview);
   els.templateCardSelect.addEventListener('change', () => {
     if (refuseWhileRawInvalid()) {
       els.templateCardSelect.value = state.templates.activeCard;

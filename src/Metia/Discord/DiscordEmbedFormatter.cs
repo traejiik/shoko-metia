@@ -531,11 +531,55 @@ public static class DiscordEmbedFormatter
             ? DefaultInstanceName
             : TemplateRenderer.Truncate(instanceName.Trim(), TemplateRenderer.MaxAuthorNameLength);
 
+    internal static NotificationEnvelope FormatPluginInstalled(
+        string name, Version version, bool updated, string? releaseNotes, string? releaseUrl, string? instanceName = null)
+    {
+        var escapedName = string.Concat(name.Trim().Select(c => c is '\\' or '*' or '_' or '~' or '`' or '[' or ']'
+            ? $"\\{c}" : c.ToString()));
+        var boldName = $"**{TemplateRenderer.Truncate(escapedName, TemplateRenderer.MaxFieldValueLength - 4)}**";
+        var fields = new List<DiscordEmbedField>(4);
+        AddFieldIfNotEmpty(fields, "Plugin", escapedName, inline: true);
+        AddFieldIfNotEmpty(fields, "Version", version.ToString(), inline: true);
+        AddFieldIfNotEmpty(fields, "Changelog", releaseNotes);
+        if (releaseUrl is not null)
+            AddFieldIfNotEmpty(fields, "Release", $"[Full release notes]({releaseUrl})");
+
+        var action = updated ? "updated" : "installed";
+        var description = $"{boldName} has been {action}.";
+        return BuildEnvelope(updated ? "Plugin Updated" : "Plugin Installed", ColorBlue, instanceName, fields, description);
+    }
+
+    internal static string? ResolvePluginReleaseUrl(string? repositoryUrl, string? tag)
+    {
+        if (string.IsNullOrWhiteSpace(tag)
+            || !Uri.TryCreate(repositoryUrl, UriKind.Absolute, out var repository)
+            || repository.Scheme != Uri.UriSchemeHttps || repository.Host != "github.com"
+            || !repository.IsDefaultPort || repository.UserInfo.Length != 0)
+            return null;
+
+        var path = repository.AbsolutePath.Trim('/').Split('/');
+        if (path.Length != 2 || path.Any(segment => segment.Length == 0))
+            return null;
+
+        var name = path[1].EndsWith(".git", StringComparison.OrdinalIgnoreCase) ? path[1][..^4] : path[1];
+        var url = $"https://github.com/{path[0]}/{name}/releases/tag/{Uri.EscapeDataString(tag.Trim())}";
+        return url.Length <= 900 ? url : null;
+    }
+
+    internal static NotificationEnvelope FormatRestartRequired(IEnumerable<string> reasons, string? instanceName = null)
+    {
+        var fields = new List<DiscordEmbedField>(1);
+        AddFieldIfNotEmpty(fields, "Reasons", string.Join("\n", reasons.Select(reason => $"- {reason}")));
+        return BuildEnvelope("Server Restart Required", ColorYellow, instanceName, fields,
+            "Restart Shoko Server to apply pending changes.");
+    }
+
     private static NotificationEnvelope BuildEnvelope(
         string title,
         int color,
         string? instanceName = null,
-        IReadOnlyList<DiscordEmbedField>? fields = null)
+        IReadOnlyList<DiscordEmbedField>? fields = null,
+        string? description = null)
     {
         var payload = new DiscordWebhookPayload
         {
@@ -544,6 +588,7 @@ public static class DiscordEmbedFormatter
                 new DiscordEmbed
                 {
                     Title = title,
+                    Description = description,
                     Color = color,
                     Author = new DiscordEmbedAuthor
                     {

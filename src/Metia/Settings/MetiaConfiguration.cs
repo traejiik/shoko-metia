@@ -315,6 +315,14 @@ public class MetiaConfiguration : IPluginConfiguration, IConfigurationWithMigrat
         /// </summary>
         [Display(Name = "Series Removed", Description = "Notify when a series is removed from the library.")]
         public bool SeriesRemoved { get; set; } = false;
+
+        /// <summary>Send a notification when Shoko installs or updates a plugin from a repository.</summary>
+        [Display(Name = "Plugin Installed or Updated", Description = "Notify when Shoko installs or updates a plugin while running.")]
+        public bool PluginInstalledOrUpdated { get; set; }
+
+        /// <summary>Send a notification when Shoko first requires a restart.</summary>
+        [Display(Name = "Server Restart Required", Description = "Notify when Shoko first requires a restart and show its reasons.")]
+        public bool ServerRestartRequired { get; set; }
     }
 
     /// <summary>

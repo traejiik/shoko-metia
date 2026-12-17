@@ -2,10 +2,17 @@ using System.Threading.Channels;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Shoko.Abstractions.Config;
+using Shoko.Abstractions.Core;
+using Shoko.Abstractions.Core.Events;
+using Shoko.Abstractions.Core.Services;
 using Shoko.Abstractions.Metadata.Enums;
 using Shoko.Abstractions.Metadata.Events;
 using Shoko.Abstractions.Metadata.Services;
 using Shoko.Abstractions.Metadata.Shoko;
+using Shoko.Abstractions.Plugin;
+using Shoko.Abstractions.Plugin.Events;
+using Shoko.Abstractions.Plugin.Models;
+using Shoko.Abstractions.Utilities;
 using Shoko.Abstractions.Video;
 using Shoko.Abstractions.Video.Events;
 using Shoko.Abstractions.Video.Services;
@@ -44,6 +51,14 @@ public sealed class EventSubscriberService : BackgroundService
     private readonly RecentEventDeduplicator _recentDetectedFiles;
     private readonly TimeProvider _timeProvider;
     private readonly LibraryBaselineService? _baseline;
+    private readonly IPluginPackageManager? _packageManager;
+    private readonly IPluginManager? _pluginManager;
+    private readonly ISystemService? _systemService;
+    private readonly CancellationTokenSource _serverEventsStopping = new();
+    private readonly object _serverEventLock = new();
+    private PackagePlanNotifications? _packagePlan;
+    private PackagePlanNotifications? _deferredRestartPlan;
+    private bool _restartRequired;
     private int _droppedNotifications;
 
     /// <summary>
@@ -60,6 +75,9 @@ public sealed class EventSubscriberService : BackgroundService
     /// <param name="imageManager">Optional Shoko image manager used to resolve public remote artwork URLs.</param>
     /// <param name="timeProvider">Optional time provider for batching timers (defaults to <see cref="TimeProvider.System"/>).</param>
     /// <param name="baseline">Existing-library protection supplied by the plugin host.</param>
+    /// <param name="packageManager">Shoko's running plugin package queue.</param>
+    /// <param name="pluginManager">Shoko's locally registered plugins.</param>
+    /// <param name="systemService">Shoko's server restart state.</param>
     public EventSubscriberService(
         IVideoService videoService,
         IVideoReleaseService videoReleaseService,
@@ -71,7 +89,10 @@ public sealed class EventSubscriberService : BackgroundService
         ILogger<EventSubscriberService> logger,
         IImageManager? imageManager = null,
         TimeProvider? timeProvider = null,
-        LibraryBaselineService? baseline = null)
+        LibraryBaselineService? baseline = null,
+        IPluginPackageManager? packageManager = null,
+        IPluginManager? pluginManager = null,
+        ISystemService? systemService = null)
     {
         ArgumentNullException.ThrowIfNull(videoService);
         ArgumentNullException.ThrowIfNull(videoReleaseService);
@@ -92,6 +113,9 @@ public sealed class EventSubscriberService : BackgroundService
         _logger = logger;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _baseline = baseline;
+        _packageManager = packageManager;
+        _pluginManager = pluginManager;
+        _systemService = systemService;
         if (baseline is not null)
         {
             _owners = new NotificationDeduplicator(baseline.History, _timeProvider, logger);
@@ -139,8 +163,12 @@ public sealed class EventSubscriberService : BackgroundService
         _metadataService.SeriesAdded += OnSeriesAdded;
         _videoReleaseService.ReleaseDeleted += OnReleaseDeleted;
         _metadataService.SeriesRemoved += OnSeriesRemoved;
+        if (_packageManager is not null && _pluginManager is not null)
+            _packageManager.PackageInstallationStarted += OnPackageInstallationStarted;
+        if (_systemService is not null)
+            _systemService.RestartReasonsChanged += OnRestartReasonsChanged;
 
-        _logger.LogInformation("Metia notification service started with nine event subscriptions.");
+        _logger.LogInformation("Metia notification service started.");
         return base.StartAsync(cancellationToken);
     }
 
@@ -156,6 +184,11 @@ public sealed class EventSubscriberService : BackgroundService
         _metadataService.SeriesAdded -= OnSeriesAdded;
         _videoReleaseService.ReleaseDeleted -= OnReleaseDeleted;
         _metadataService.SeriesRemoved -= OnSeriesRemoved;
+        if (_packageManager is not null)
+            _packageManager.PackageInstallationStarted -= OnPackageInstallationStarted;
+        if (_systemService is not null)
+            _systemService.RestartReasonsChanged -= OnRestartReasonsChanged;
+        _serverEventsStopping.Cancel();
 
         _episodeBatcher.FlushAll();
         _fileBatcher.FlushAll();
@@ -174,6 +207,7 @@ public sealed class EventSubscriberService : BackgroundService
     {
         _episodeBatcher.Dispose();
         _fileBatcher.Dispose();
+        _serverEventsStopping.Dispose();
         base.Dispose();
     }
 
@@ -432,6 +466,163 @@ public sealed class EventSubscriberService : BackgroundService
             c => c.SeriesRemoved,
             (args, config) => DiscordEmbedFormatter.FormatSeriesRemoved(args, config.InstanceName),
             args => args.SeriesInfo is IShokoSeries);
+
+    private sealed class PackagePlanNotifications(Guid id)
+    {
+        public Guid ID { get; } = id;
+        public List<(PackageInfo Package, bool Updated)> Packages { get; } = [];
+        public RestartReasonsChangedEventArgs? Restart { get; set; }
+    }
+
+    private void OnPackageInstallationStarted(object? sender, PackageInstallationStartedEventArgs e)
+    {
+        try
+        {
+            var config = _configurationProvider.Load();
+            if (config.EnabledEvents?.PluginInstalledOrUpdated != true || string.IsNullOrWhiteSpace(config.DiscordWebhookUrl))
+                return;
+
+            var release = e.Package.Release;
+            var installed = _pluginManager!.GetPluginInfos(e.Package.Manifest.PackageID).Where(plugin => plugin.IsInstalled).ToArray();
+            if (installed.Any(plugin =>
+                SemverVersionComparer.Default.Compare(plugin.Version.ComparableVersion, (release.Version, release.Channel)) == 0
+                && (string.IsNullOrEmpty(release.SourceRevision) || plugin.Version.SourceRevision == release.SourceRevision)))
+                return;
+
+            PackagePlanNotifications plan;
+            lock (_serverEventLock)
+            {
+                if (_packagePlan is { } current && current.ID == e.QueueEntryID)
+                {
+                    current.Packages.Add((e.Package, installed.Length > 0));
+                    return;
+                }
+
+                _packagePlan = plan = new PackagePlanNotifications(e.QueueEntryID);
+                plan.Packages.Add((e.Package, installed.Length > 0));
+            }
+
+            // Register while Shoko dispatches the first started event. A later
+            // step can fail and roll back packages installed earlier in the plan.
+            _ = NotifyAfterPackageInstallAsync(plan);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError("Metia could not observe a plugin installation error={Error}", ex.GetType().Name);
+        }
+    }
+
+    private async Task NotifyAfterPackageInstallAsync(PackagePlanNotifications plan)
+    {
+        IReadOnlyList<LocalPluginInfo>? result = null;
+        var cancelled = false;
+        try
+        {
+            result = await _packageManager!.WaitForInstall(plan.ID, _serverEventsStopping.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // Shoko signals cancellation before it finishes undoing the install.
+            cancelled = true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug("Metia skipped an unsuccessful plugin install plan error={Error}", ex.GetType().Name);
+        }
+
+        RestartReasonsChangedEventArgs? restart;
+        lock (_serverEventLock)
+        {
+            if (ReferenceEquals(_packagePlan, plan))
+                _packagePlan = null;
+            if (ReferenceEquals(_deferredRestartPlan, plan))
+                _deferredRestartPlan = null;
+            restart = plan.Restart;
+        }
+
+        if (cancelled || _serverEventsStopping.IsCancellationRequested)
+            return;
+
+        try
+        {
+            var config = _configurationProvider.Load();
+            if (string.IsNullOrWhiteSpace(config.DiscordWebhookUrl))
+                return;
+
+            var envelopes = new List<NotificationEnvelope>();
+            if (result is not null && config.EnabledEvents?.PluginInstalledOrUpdated == true)
+            {
+                foreach (var (package, updated) in plan.Packages)
+                {
+                    if (!result.Any(plugin => plugin.ID == package.Manifest.PackageID))
+                        continue;
+
+                    var (manifest, release) = (package.Manifest, package.Release);
+                    var link = DiscordEmbedFormatter.ResolvePluginReleaseUrl(manifest.RepositoryUrl, release.Tag);
+                    var envelope = DiscordEmbedFormatter.FormatPluginInstalled(
+                        manifest.Name, release.Version, updated, release.ReleaseNotes, link, config.InstanceName);
+                    envelopes.Add(envelope with
+                    {
+                        Trace = NotificationTrace.Create(nameof(MetiaConfiguration.EnabledEventsConfiguration.PluginInstalledOrUpdated),
+                            manifest.PackageID.ToString()),
+                    });
+                }
+            }
+
+            if (restart is not null && config.EnabledEvents?.ServerRestartRequired == true)
+                envelopes.Add(FormatRestartRequired(restart, config));
+
+            if (envelopes.Count > 0)
+                Queue(new DeliveryWork(envelopes[0], [], Following: envelopes.Count > 1 ? envelopes.Skip(1).ToArray() : null));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError("Metia could not queue plugin installation notifications error={Error}", ex.GetType().Name);
+        }
+    }
+
+    private void OnRestartReasonsChanged(object? sender, RestartReasonsChangedEventArgs e)
+    {
+        try
+        {
+            lock (_serverEventLock)
+            {
+                var wasRequired = _restartRequired;
+                _restartRequired = e.RestartRequired;
+                if (_deferredRestartPlan is { } deferred)
+                {
+                    deferred.Restart = e.RestartRequired ? e : null;
+                    if (!e.RestartRequired)
+                        _deferredRestartPlan = null;
+                }
+                if (wasRequired || !e.RestartRequired)
+                    return;
+
+                var config = _configurationProvider.Load();
+                if (config.EnabledEvents?.ServerRestartRequired != true || string.IsNullOrWhiteSpace(config.DiscordWebhookUrl))
+                    return;
+
+                if (_packagePlan is { } plan && e.Reasons.Any(reason => reason.Source == RestartReasonSource.PluginState))
+                {
+                    plan.Restart = e;
+                    _deferredRestartPlan = plan;
+                    return;
+                }
+
+                Queue(FormatRestartRequired(e, config), null);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError("Metia could not queue a restart notification error={Error}", ex.GetType().Name);
+        }
+    }
+
+    private static NotificationEnvelope FormatRestartRequired(RestartReasonsChangedEventArgs e, MetiaConfiguration config) =>
+        DiscordEmbedFormatter.FormatRestartRequired(e.Reasons.Select(reason => reason.Description), config.InstanceName) with
+        {
+            Trace = NotificationTrace.Create(nameof(MetiaConfiguration.EnabledEventsConfiguration.ServerRestartRequired), null),
+        };
 
     private void TryEnqueue<TArgs>(
         string eventName,

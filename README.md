@@ -32,6 +32,7 @@ Metia posts Shoko Server events to Discord through a webhook.
 ## Features
 
 - **Events:** new and hashed files, matched episodes, failed matches, relocated and deleted files, deleted releases, and series added or removed. Each one can be turned on or off.
+- **[Server notifications](docs/guide.md#server-notifications):** plugin installs and updates with release notes, and alerts when Shoko requires a restart.
 - **Batching:** bursts of matched episodes or file events become one summary post.
 - **No repeats:** an existing library stays quiet on first start, and each event posts once per webhook.
 - **Reminders:** optional reminders for files that still need a manual match.
