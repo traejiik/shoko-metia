@@ -75,8 +75,6 @@ const els = {
   templateRawJson: document.getElementById('template-raw-json'),
   templateRawError: document.getElementById('template-raw-error'),
   tokenGroups: document.getElementById('token-groups'),
-  previewSourceField: document.getElementById('preview-source-field'),
-  previewSource: document.getElementById('preview-source'),
   embedPreview: document.getElementById('embed-preview'),
   templatesDiscardBtn: document.getElementById('templates-discard-btn'),
   templatesSaveBtn: document.getElementById('templates-save-btn')
@@ -123,7 +121,6 @@ let pendingHistoryAction = null;
  * @property {boolean} loaded True once a GET succeeded; the editor is hidden until then.
  * @property {Object<string, TemplateCard>|null} saved Last server copy, keyed by card key.
  * @property {Object<string, Object<string, string|null>>} sampleTokens Sample token values per card key.
- * @property {Object<string, Object>} serverEventPreviews Rendered sample embeds for server events.
  * @property {Object<string, TemplateCard>|null} draft Working copy being edited.
  * @property {string|null} cleanSnapshot JSON of the draft when it was last clean.
  * @property {string} activeCard Key of the card shown in the editor.
@@ -147,7 +144,6 @@ const state = {
     loaded: false,
     saved: null,
     sampleTokens: {},
-    serverEventPreviews: {},
     draft: null,
     cleanSnapshot: null,
     activeCard: TEMPLATE_CARDS[0].key,

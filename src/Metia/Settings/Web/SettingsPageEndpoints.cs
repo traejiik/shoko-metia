@@ -6,7 +6,6 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Shoko.Abstractions.Config;
 using Metia.Configuration;
-using Metia.Discord;
 using Metia.Templates;
 using Metia.History;
 using Microsoft.AspNetCore.Routing;
@@ -226,21 +225,7 @@ internal static class SettingsPageEndpoints
             Templates = provider.GetTemplates(),
             Defaults = NotificationTemplateSet.CreateDefaults(),
             SampleTokens = TokenMapBuilder.CreateSampleTokenMaps(config.ShokoWebUiBaseUrl),
-            ServerEventPreviews = CreateServerEventPreviews(),
         });
-    }
-
-    private static IReadOnlyDictionary<string, DiscordEmbed> CreateServerEventPreviews()
-    {
-        var version = new Version(1, 4, 0);
-        const string notes = "- Add more detail to import notifications.\n- Improve notification delivery after a temporary outage.";
-        return new Dictionary<string, DiscordEmbed>
-        {
-            ["PluginInstalled"] = DiscordEmbedFormatter.FormatPluginInstalled("Example Plugin", version, false, notes, null).Payload.Embeds![0],
-            ["PluginUpdated"] = DiscordEmbedFormatter.FormatPluginInstalled("Example Plugin", version, true, notes, null).Payload.Embeds![0],
-            ["ServerRestartRequired"] = DiscordEmbedFormatter.FormatRestartRequired(
-                ["One or more plugin changes require a restart to take effect."]).Payload.Embeds![0],
-        };
     }
 
     private static async Task SaveTemplatesAsync(HttpContext context)

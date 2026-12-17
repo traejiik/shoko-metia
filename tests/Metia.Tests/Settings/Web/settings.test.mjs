@@ -220,8 +220,6 @@ function createHarness({
     ['template-raw-error', 'p', ['metia-status', 'hidden']],
     ['token-drawer', 'details', []],
     ['token-groups', 'div', []],
-    ['preview-source-field', 'div', ['hidden']],
-    ['preview-source', 'select', []],
     ['embed-preview', 'div', []],
     ['reset-confirm-box', 'div', ['metia-detail', 'hidden']],
     ['reset-cancel-btn', 'button', ['metia-button']],
@@ -1025,33 +1023,6 @@ test('server event toggles default off and save independently', async () => {
   await harness.flush();
   assert.equal(saved[1].PluginInstalledOrUpdated, true);
   assert.equal(saved[1].ServerRestartRequired, true);
-});
-
-test('server notification preview uses the formatted server sample', async () => {
-  const harness = createAppHarness({ onTemplatesGet: () => jsonResponse({
-    ...templatesResponse(),
-    ServerEventPreviews: {
-      PluginUpdated: {
-        title: 'Plugin Updated',
-        description: '**Example Plugin** has been updated.',
-        color: 0x5865f2,
-        fields: [{ name: 'Changelog', value: 'Notes from Shoko', inline: false }]
-      }
-    }
-  }) });
-  await harness.flush();
-  const byId = harness.byId;
-  byId.get('tab-templates-btn').click();
-  await harness.flush();
-  assert.equal(byId.get('preview-source-field').classList.contains('hidden'), false);
-  byId.get('preview-source').value = 'PluginUpdated';
-  byId.get('preview-source').dispatchEvent({ type: 'change' });
-  assert.equal(byId.get('preview-title').textContent, 'Plugin Updated');
-  assert.equal(byId.get('preview-description').children[0].tagName, 'STRONG');
-  assert.equal(byId.get('preview-description').children[0].children[0], 'Example Plugin');
-  assert.equal(byId.get('preview-description').children[1], ' has been updated.');
-  assert.equal(byId.get('preview-fields').children[0].children[1].textContent, 'Notes from Shoko');
-  assert.equal(byId.get('templates-save-btn').disabled, true);
 });
 
 async function openTemplatesTab(harness) {

@@ -17,8 +17,6 @@ Both server notifications are off by default. Turn them on independently under *
 
 When a plugin install or update triggers both notifications, the plugin notification goes first.
 
-The **Preview card** selector in **Templates** shows examples of all three embeds.
-
 ## Manage notification history
 
 | Control | Effect |
