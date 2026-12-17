@@ -7,6 +7,9 @@
 
 .metia .hidden { display: none !important; }
 
+.event-groups { display: grid; gap: 20px; }
+.event-group-title { margin: 0; font-size: .875rem; font-weight: 600; }
+
 /* ---- Tabs ------------------------------------------------------------------------------------------------ */
 /* The kit draws tabs as links; Metia's are buttons, because they switch panels in place. */
 .metia-tab {

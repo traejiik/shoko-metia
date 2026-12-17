@@ -186,7 +186,7 @@ function createHarness({
     ['sender-name', 'input', []],
     ['avatar-url', 'input', []],
     ['instance-name', 'input', []],
-    ['events-list', 'div', ['metia-toggle-list']],
+    ['events-list', 'div', ['event-groups']],
     ['batching-enabled', 'input', []],
     ['batching-detail', 'div', ['metia-detail', 'hidden']],
     ['batching-window', 'input', []],
@@ -949,7 +949,8 @@ test('ReleaseDeleted and SeriesRemoved toggles render with their labels, load va
   const { byId } = harness;
 
   const toggleTexts = key => {
-    const label = byId.get('events-list').children.find(child => child.children[1] === byId.get(`evt-${key}`));
+    const labels = byId.get('events-list').children.flatMap(group => group.children.slice(1));
+    const label = labels.find(child => child.children[1] === byId.get(`evt-${key}`));
     const [name, description] = label.children[0].children;
     return [name.textContent, description.textContent];
   };
@@ -978,6 +979,51 @@ test('ReleaseDeleted and SeriesRemoved toggles render with their labels, load va
 function templatesGetRequests(harness, path = TEMPLATES_PATH) {
   return harness.requests.filter(request => request.url === path && (request.options.method || 'GET') === 'GET');
 }
+
+test('Enabled Events groups every toggle under its heading', async () => {
+  const harness = createAppHarness();
+  await harness.flush();
+  const groups = harness.byId.get('events-list').children.map(group => {
+    const [heading, ...rows] = group.children;
+    assert.equal(heading.tagName, 'H3');
+    assert.equal(group.getAttribute('aria-labelledby'), heading.id);
+    return [heading.textContent, rows.map(row => row.children[1].dataset.eventKey)];
+  });
+  assert.deepEqual(groups, [
+    ['Matching', ['ReleaseSaved', 'MappingFailed', 'ReleaseDeleted']],
+    ['Video Files', ['VideoFileDetected', 'VideoFileHashed', 'VideoFileRelocated', 'VideoFileDeleted']],
+    ['Library', ['SeriesAdded', 'SeriesRemoved']],
+    ['Server', ['PluginInstalledOrUpdated', 'ServerRestartRequired']]
+  ]);
+});
+
+test('server event toggles default off and save independently', async () => {
+  const saved = [];
+  const config = defaultConfig();
+  const harness = createAppHarness({ config, onConfigPut: body => {
+    saved.push(body.EnabledEvents);
+    config.EnabledEvents = body.EnabledEvents;
+    return jsonResponse({});
+  } });
+  await harness.flush();
+  const byId = harness.byId;
+  const packageToggle = byId.get('evt-PluginInstalledOrUpdated');
+  const restartToggle = byId.get('evt-ServerRestartRequired');
+  assert.equal(packageToggle.checked, false);
+  assert.equal(restartToggle.checked, false);
+  packageToggle.checked = true;
+  packageToggle.dispatchEvent({ type: 'change' });
+  byId.get('settings-form').dispatchEvent({ type: 'submit' });
+  await harness.flush();
+  assert.equal(saved[0].PluginInstalledOrUpdated, true);
+  assert.equal(saved[0].ServerRestartRequired, false);
+  restartToggle.checked = true;
+  restartToggle.dispatchEvent({ type: 'change' });
+  byId.get('settings-form').dispatchEvent({ type: 'submit' });
+  await harness.flush();
+  assert.equal(saved[1].PluginInstalledOrUpdated, true);
+  assert.equal(saved[1].ServerRestartRequired, true);
+});
 
 async function openTemplatesTab(harness) {
   harness.byId.get('tab-templates-btn').click();

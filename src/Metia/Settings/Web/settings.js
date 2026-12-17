@@ -3,17 +3,28 @@ const SECRET_SENTINEL_PREFIX = '***SECRET-UNCHANGED';
 const SETTINGS_MARKER = '/Plugin/Metia/Settings';
 const WHOLE_NUMBER_PATTERN = /^\d+$/;
 const MAX_INT32 = 2147483647;
-const EVENT_DEFINITIONS = [
-  { key: 'ReleaseSaved', label: 'Episode Matched (Release Saved)', desc: 'Notify when a video file is matched to an episode release.' },
-  { key: 'MappingFailed', label: 'Manual Interaction Needed (Mapping Failed)', desc: 'Notify when automatic release matching fails without being cancelled.' },
-  { key: 'VideoFileDetected', label: 'Video File Detected', desc: 'Notify when a new video file is detected on disk.' },
-  { key: 'VideoFileHashed', label: 'Video File Hashed', desc: 'Notify when a new video file finishes hashing.' },
-  { key: 'VideoFileRelocated', label: 'Video File Relocated', desc: 'Notify when a video file is moved or renamed.' },
-  { key: 'VideoFileDeleted', label: 'Video File Deleted', desc: 'Notify when a video file is deleted.' },
-  { key: 'SeriesAdded', label: 'Series Added', desc: 'Notify when a new series is added to the library.' },
-  { key: 'ReleaseDeleted', label: 'Release Deleted', desc: 'Notify when a matched release is removed from a video file.' },
-  { key: 'SeriesRemoved', label: 'Series Removed', desc: 'Notify when a series is removed from the library.' }
+const EVENT_GROUPS = [
+  { title: 'Matching', events: [
+    { key: 'ReleaseSaved', label: 'Episode Matched (Release Saved)', desc: 'Notify when a video file is matched to an episode release.' },
+    { key: 'MappingFailed', label: 'Manual Interaction Needed (Mapping Failed)', desc: 'Notify when automatic release matching fails without being cancelled.' },
+    { key: 'ReleaseDeleted', label: 'Release Deleted', desc: 'Notify when a matched release is removed from a video file.' }
+  ] },
+  { title: 'Video Files', events: [
+    { key: 'VideoFileDetected', label: 'Video File Detected', desc: 'Notify when a new video file is detected on disk.' },
+    { key: 'VideoFileHashed', label: 'Video File Hashed', desc: 'Notify when a new video file finishes hashing.' },
+    { key: 'VideoFileRelocated', label: 'Video File Relocated', desc: 'Notify when a video file is moved or renamed.' },
+    { key: 'VideoFileDeleted', label: 'Video File Deleted', desc: 'Notify when a video file is deleted.' }
+  ] },
+  { title: 'Library', events: [
+    { key: 'SeriesAdded', label: 'Series Added', desc: 'Notify when a new series is added to the library.' },
+    { key: 'SeriesRemoved', label: 'Series Removed', desc: 'Notify when a series is removed from the library.' }
+  ] },
+  { title: 'Server', events: [
+    { key: 'PluginInstalledOrUpdated', label: 'Plugin Installed or Updated', desc: 'Notify when Shoko installs or updates a plugin while running.' },
+    { key: 'ServerRestartRequired', label: 'Server Restart Required', desc: 'Notify when Shoko first requires a restart and show its reasons.' }
+  ] }
 ];
+const EVENT_DEFINITIONS = EVENT_GROUPS.flatMap(group => group.events);
 const els = {
   dirtyBadge: document.getElementById('dirty-badge'),
   settingsSaveBar: document.getElementById('settings-save-bar'),
@@ -170,36 +181,45 @@ function resolveStoredApiKey() {
 }
 
 function renderEventToggles() {
-  const frag = document.createDocumentFragment();
-  for (const def of EVENT_DEFINITIONS) {
-    const label = document.createElement('label');
-    label.className = 'metia-toggle';
-    label.htmlFor = `evt-${def.key}`;
+  const groups = EVENT_GROUPS.map(({ title, events }) => {
+    const group = document.createElement('section');
+    group.className = 'metia-toggle-list';
 
-    // The name and its help, left of the switch: the toggle row from the page kit.
-    const meta = document.createElement('span');
+    const heading = document.createElement('h3');
+    heading.className = 'event-group-title';
+    heading.id = `event-group-${title.toLowerCase().replaceAll(' ', '-')}`;
+    heading.textContent = title;
+    group.setAttribute('aria-labelledby', heading.id);
+    group.append(heading, ...events.map(createEventToggle));
+    return group;
+  });
+  els.eventsList.replaceChildren(...groups);
+}
 
-    const name = document.createElement('span');
-    name.textContent = def.label;
+function createEventToggle(def) {
+  const label = document.createElement('label');
+  label.className = 'metia-toggle';
+  label.htmlFor = `evt-${def.key}`;
 
-    const desc = document.createElement('span');
-    desc.className = 'metia-help';
-    desc.textContent = def.desc;
+  const meta = document.createElement('span');
+  const name = document.createElement('span');
+  name.textContent = def.label;
 
-    meta.append(name, desc);
+  const desc = document.createElement('span');
+  desc.className = 'metia-help';
+  desc.textContent = def.desc;
+  meta.append(name, desc);
 
-    const checkbox = document.createElement('input');
-    checkbox.type = 'checkbox';
-    checkbox.className = 'metia-switch';
-    checkbox.setAttribute('role', 'switch');
-    checkbox.id = `evt-${def.key}`;
-    checkbox.dataset.eventKey = def.key;
-    checkbox.addEventListener('change', updateDirtyState);
+  const checkbox = document.createElement('input');
+  checkbox.type = 'checkbox';
+  checkbox.className = 'metia-switch';
+  checkbox.setAttribute('role', 'switch');
+  checkbox.id = `evt-${def.key}`;
+  checkbox.dataset.eventKey = def.key;
+  checkbox.addEventListener('change', updateDirtyState);
 
-    label.append(meta, checkbox);
-    frag.appendChild(label);
-  }
-  els.eventsList.replaceChildren(frag);
+  label.append(meta, checkbox);
+  return label;
 }
 
 // Successful results close on their own after this long, as the Web UI's toasts do. Problems stay until closed.

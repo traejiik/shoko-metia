@@ -7,9 +7,10 @@ using Shoko.Abstractions.Config;
 namespace Metia.Notifications;
 
 internal sealed record DeliveryWork(NotificationEnvelope Envelope, IReadOnlyList<Reservation> Members,
-    Func<IReadOnlySet<Guid>, DeliveryWork?>? Rebuild = null)
+    Func<IReadOnlySet<Guid>, DeliveryWork?>? Rebuild = null,
+    IReadOnlyList<NotificationEnvelope>? Following = null)
 {
-    internal TaskCompletionSource Waiting { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    internal TaskCompletionSource Waiting { get; init; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 }
 
 internal sealed class NotificationDispatcher(DiscordWebhookClient client,
@@ -29,6 +30,20 @@ internal sealed class NotificationDispatcher(DiscordWebhookClient client,
     }
 
     internal async Task DispatchAsync(DeliveryWork work, CancellationToken token)
+    {
+        await DispatchOneAsync(work, token).ConfigureAwait(false);
+        if (work.Following is not { } following)
+            return;
+
+        foreach (var envelope in following)
+        {
+            if (token.IsCancellationRequested)
+                return;
+            await DispatchOneAsync(new DeliveryWork(envelope, []) { Waiting = work.Waiting }, token).ConfigureAwait(false);
+        }
+    }
+
+    private async Task DispatchOneAsync(DeliveryWork work, CancellationToken token)
     {
         if (baseline?.BeginDelivery() == false)
         {
