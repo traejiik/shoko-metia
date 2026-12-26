@@ -234,11 +234,18 @@ public sealed class NotificationTemplateProvider
         loaded.SeriesAdded ??= defaults.SeriesAdded;
         loaded.ManualInteractionNeeded ??= defaults.ManualInteractionNeeded;
 
-        loaded.EpisodeMatched.Fields ??= [];
-        loaded.MovieMatched.Fields ??= [];
-        loaded.EpisodesBatched.Fields ??= [];
-        loaded.SeriesAdded.Fields ??= [];
-        loaded.ManualInteractionNeeded.Fields ??= [];
+        // Hand-edited files can hold nulls anywhere, and the settings page rejects them.
+        NotificationTemplate[] cards =
+            [loaded.EpisodeMatched, loaded.MovieMatched, loaded.EpisodesBatched, loaded.SeriesAdded, loaded.ManualInteractionNeeded];
+        foreach (var card in cards)
+        {
+            card.Fields = card.Fields?.Where(field => field is not null).ToList() ?? [];
+            foreach (var field in card.Fields)
+            {
+                field.Name ??= string.Empty;
+                field.Value ??= string.Empty;
+            }
+        }
 
         return loaded;
     }

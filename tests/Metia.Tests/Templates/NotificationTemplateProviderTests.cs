@@ -48,6 +48,33 @@ public class NotificationTemplateProviderTests
     }
 
     [Fact]
+    public void GetTemplates_WhenFieldsContainNulls_DropsNullEntriesAndBlanksNullText()
+    {
+        var tempDir = Directory.CreateTempSubdirectory("metia-templates-");
+        try
+        {
+            var filePath = Path.Combine(tempDir.FullName, "templates.json");
+            File.WriteAllText(filePath, """
+                {
+                  "SeriesAdded": {
+                    "Title": "Added",
+                    "Fields": [null, { "Name": null, "Value": null }, { "Name": "Genres", "Value": "{series.genres}" }]
+                  }
+                }
+                """);
+            var provider = new NotificationTemplateProvider(filePath, new CapturingLogger<NotificationTemplateProvider>());
+
+            var fields = provider.GetTemplates().SeriesAdded.Fields;
+
+            Assert.Equal([("", ""), ("Genres", "{series.genres}")], fields.Select(field => (field.Name, field.Value)));
+        }
+        finally
+        {
+            tempDir.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void GetTemplates_CachesByLastWriteTimeUtcAndLiveReloadsWithFileShareReadWrite()
     {
         var tempDir = Directory.CreateTempSubdirectory("metia-templates-");
