@@ -2286,3 +2286,18 @@ test('the sticky settings bar discards Behaviour and saves mixed edits in one re
   assert.equal(writes[0].InstanceName, 'Review instance');
   assert.equal(el('settings-save-bar').classList.contains('hidden'), true);
 });
+
+test('a 401 while saving keeps the unsaved-changes badge hidden behind the API key prompt', async () => {
+  const harness = createAppHarness({ onConfigPut: () => jsonResponse({}, 401) });
+  await harness.flush();
+  const { byId } = harness;
+
+  fireInput(byId.get('instance-name'), 'Edited name');
+  assert.equal(byId.get('dirty-badge').classList.contains('hidden'), false);
+
+  byId.get('settings-form').dispatchEvent({ type: 'submit' });
+  await harness.flush();
+
+  assert.equal(byId.get('auth-panel').classList.contains('hidden'), false);
+  assert.equal(byId.get('dirty-badge').classList.contains('hidden'), true);
+});
