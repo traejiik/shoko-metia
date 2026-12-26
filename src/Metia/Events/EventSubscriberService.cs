@@ -135,7 +135,8 @@ public sealed class EventSubscriberService : BackgroundService
             _dispatcher.Release,
             IsCurrent,
             _timeProvider,
-            logger);
+            logger,
+            RefreshEpisodes);
         _fileBatcher = new NotificationBatcher<FileEventBatchItem>(
             Queue,
             items => DiscordEmbedFormatter.FormatVideoFilesBatched(
@@ -288,7 +289,9 @@ public sealed class EventSubscriberService : BackgroundService
             }
 
             var series = e.Video?.Series?.FirstOrDefault();
-            var batch = config.Batching is { Enabled: true } && series is { LocalID: > 0 } && series.Type != AnimeType.Movie;
+            // A new series' first episodes can match before Shoko creates the series, so the AniDB ID is enough to batch them.
+            var batch = config.Batching is { Enabled: true } && series?.Type != AnimeType.Movie
+                && (series is { LocalID: > 0 } || ResolveAnidbAnimeId(e.Video, series) > 0);
             if (_owners is not null)
             {
                 if (!Reserve(config, identity, trace, transition, out owner))
@@ -303,38 +306,10 @@ public sealed class EventSubscriberService : BackgroundService
             }
 
             var tokens = _tokenMapBuilder.BuildForReleaseSaved(e, config.ShokoWebUiBaseUrl);
-            var singleEnvelope = DiscordEmbedFormatter.FormatReleaseSaved(
-                e,
-                _templateProvider.GetTemplates(),
-                tokens,
-                config.InstanceName,
-                _imageManager) with { Trace = trace };
-
-            if (batch && series is not null && config.Batching is { } batchSettings)
+            var singleEnvelope = FormatMatched(e, tokens, config, trace);
+            if (batch && config.Batching is { } batchSettings)
             {
-                var episodes = e.Video?.Episodes?
-                    .Where(ep => ep is not null)
-                    .Select(ep => (ep.Type, ep.EpisodeNumber))
-                    .ToArray() ?? [];
-
-                var fileSizeBytes = TokenMapBuilder.ResolveFileSize(TokenMapBuilder.ResolvePrimaryFile(e.Video), e.Video);
-
-                tokens.TryGetValue("release.group", out var releaseGroup);
-                tokens.TryGetValue("media.quality", out var quality);
-
-                var item = new EpisodeBatchItem(
-                    series.LocalID,
-                    episodes,
-                    fileSizeBytes,
-                    releaseGroup,
-                    quality,
-                    tokens,
-                    series.PrimaryImage,
-                    series.BackdropImage,
-                    singleEnvelope,
-                    e.Video?.LocalID ?? 0) { Owner = owner };
-
-                _episodeBatcher.Add(item, batchSettings);
+                _episodeBatcher.Add(CreateEpisodeItem(e, series, tokens, singleEnvelope) with { Owner = owner }, batchSettings);
                 return;
             }
 
@@ -352,18 +327,88 @@ public sealed class EventSubscriberService : BackgroundService
         video?.ImportedAt is not { } importedAt
         || importedAt >= _timeProvider.GetUtcNow().UtcDateTime - RecentImportWindow;
 
+    private static int ResolveAnidbAnimeId(IVideo? video, IShokoSeries? series) =>
+        series is { AnidbAnimeID: > 0 }
+            ? series.AnidbAnimeID
+            : video?.CrossReferences?.FirstOrDefault(xref => xref is { AnidbAnimeID: > 0 })?.AnidbAnimeID ?? 0;
+
+    private NotificationEnvelope FormatMatched(VideoReleaseSavedEventArgs e, IReadOnlyDictionary<string, string?> tokens,
+        MetiaConfiguration config, NotificationTrace trace) =>
+        DiscordEmbedFormatter.FormatReleaseSaved(
+            e,
+            _templateProvider.GetTemplates(),
+            tokens,
+            config.InstanceName,
+            _imageManager) with { Trace = trace };
+
+    private static EpisodeBatchItem CreateEpisodeItem(VideoReleaseSavedEventArgs e, IShokoSeries? series,
+        IReadOnlyDictionary<string, string?> tokens, NotificationEnvelope singleEnvelope)
+    {
+        var episodes = e.Video?.Episodes?
+            .Where(ep => ep is not null)
+            .Select(ep => (ep.Type, ep.EpisodeNumber))
+            .ToArray() ?? [];
+
+        return new EpisodeBatchItem(
+            series?.LocalID ?? 0,
+            episodes,
+            TokenMapBuilder.ResolveFileSize(TokenMapBuilder.ResolvePrimaryFile(e.Video), e.Video),
+            tokens.GetValueOrDefault("release.group"),
+            tokens.GetValueOrDefault("media.quality"),
+            tokens,
+            series?.PrimaryImage,
+            series?.BackdropImage,
+            singleEnvelope,
+            e.Video?.LocalID ?? 0,
+            ResolveAnidbAnimeId(e.Video, series))
+        {
+            ReleaseInfo = e.ReleaseInfo,
+            IsMovie = series?.Type == AnimeType.Movie,
+        };
+    }
+
+    // Shoko may finish a new series' metadata while its episodes wait in a batch, so rebuild the cards just before sending.
+    private IReadOnlyList<EpisodeBatchItem> RefreshEpisodes(IReadOnlyList<EpisodeBatchItem> items)
+    {
+        try
+        {
+            var config = _configurationProvider.Load();
+            return items.Select(item => RefreshEpisode(item, config)).ToArray();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning("Metia could not refresh a batch before sending; using the details saved at match time. count={Count} error={Error}",
+                items.Count, ex.GetType().Name);
+            return items;
+        }
+    }
+
+    private EpisodeBatchItem RefreshEpisode(EpisodeBatchItem item, MetiaConfiguration config)
+    {
+        if (_videoService.GetVideoByID(item.VideoId) is not { } video
+            || video.Series?.FirstOrDefault() is not { LocalID: > 0 } series)
+        {
+            return item;
+        }
+
+        var match = new VideoReleaseSavedEventArgs { Video = video, ReleaseInfo = item.ReleaseInfo! };
+        var tokens = _tokenMapBuilder.BuildForReleaseSaved(match, config.ShokoWebUiBaseUrl);
+        return CreateEpisodeItem(match, series, tokens, FormatMatched(match, tokens, config, item.SingleEnvelope.Trace))
+            with { Owner = item.Owner };
+    }
+
     private NotificationEnvelope FormatBatchedEnvelope(IReadOnlyList<EpisodeBatchItem> items)
     {
         var config = _configurationProvider.Load();
         var templates = _templateProvider.GetTemplates();
         var tokens = _tokenMapBuilder.BuildForEpisodesBatched(items, config.ShokoWebUiBaseUrl);
-        var first = items[0];
+        var source = EpisodeBatchItem.SelectSeriesSource(items);
         return DiscordEmbedFormatter.FormatEpisodesBatched(
             templates,
             tokens,
             config.InstanceName,
-            first.PosterImage,
-            first.BackdropImage,
+            source.PosterImage,
+            source.BackdropImage,
             _imageManager);
     }
 

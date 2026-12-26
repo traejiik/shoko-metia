@@ -16,6 +16,11 @@ public interface IBatchItem
     internal Reservation? Owner => null;
 
     /// <summary>
+    /// Gets a value indicating whether the item may appear in a summary; otherwise its batch sends individual cards.
+    /// </summary>
+    bool CanSummarize => true;
+
+    /// <summary>
     /// Gets the pre-built individual envelope emitted when the batch stays below the minimum batch size.
     /// </summary>
     NotificationEnvelope SingleEnvelope { get; }

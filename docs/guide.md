@@ -8,6 +8,8 @@ Metia announces new imports and matches that resolve a known failure. Existing-l
 
 Duplicate prevention applies per event and Discord destination. File cooldowns and reminder intervals start when Discord accepts a post. Unresolved reminders default to **Never**. When enabled, a reminder can be sent on the next failed search after the interval. A failed send leaves the event eligible for a later attempt. Each accepted batch confirms only the members it contains.
 
+With batching on, Metia rebuilds matched-episode cards from Shoko’s current details just before posting, so the first episodes of a new series join its batch with the right title and artwork. Movies are always posted individually.
+
 ### Server notifications
 
 Both server notifications are off by default. Turn them on independently under **Enabled Events**.

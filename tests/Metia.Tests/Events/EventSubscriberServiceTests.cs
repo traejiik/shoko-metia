@@ -1213,6 +1213,203 @@ public partial class EventSubscriberServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ReleaseSaved_WhenEpisodeMatchesBeforeItsSeriesExists_JoinsTheSeriesBatchWithCurrentMetadata()
+    {
+        var fakeTime = new FakeTimeProvider();
+        var config = BatchedMatchConfig();
+        var imageManager = StubImageManager(new Dictionary<MetadataSource, string?>
+        {
+            [MetadataSource.AniDB] = "https://cdn.anidb.net/images/main/{0}",
+        });
+        var (videoProxy, releaseProxy, _, httpHandler, _, _, service) =
+            CreateHarness(() => config, imageManager: imageManager, timeProvider: fakeTime);
+        await service.StartAsync(CancellationToken.None);
+
+        try
+        {
+            var poster = StubWith<IImage>(new Dictionary<string, object?>
+            {
+                [nameof(IImage.Source)] = MetadataSource.AniDB,
+                [nameof(IImage.ResourceID)] = "777.jpg",
+                [nameof(IImage.IsAvailable)] = false,
+            });
+            // The series record exists by the second match, but AniDB has not filled in its title or poster yet.
+            var untitledSeries = BatchSeries(55, 777, null);
+            var series = BatchSeries(55, 777, "Fool Night", poster: poster);
+            var currentVideos = new Dictionary<int, IVideo>
+            {
+                [101] = BatchVideo(101, 777, series, 1),
+                [102] = BatchVideo(102, 777, series, 2),
+            };
+            videoProxy.InvokeWithArguments = (method, args) =>
+                method.Name == nameof(IVideoService.GetVideoByID) && args is [int id] ? currentVideos.GetValueOrDefault(id) : null;
+
+            RaiseManualMatch(releaseProxy, BatchVideo(101, 777, null, null));
+            RaiseManualMatch(releaseProxy, BatchVideo(102, 777, untitledSeries, 2));
+
+            Assert.Empty(httpHandler.Deliveries);
+            fakeTime.Advance(TimeSpan.FromSeconds(15));
+            await httpHandler.WaitForRequestCountAsync(1);
+
+            var delivery = Assert.Single(httpHandler.Deliveries);
+            Assert.StartsWith("Fool Night", delivery.Title, StringComparison.Ordinal);
+            Assert.Equal("2 Episodes Matched", delivery.Description);
+            Assert.Equal("https://cdn.anidb.net/images/main/777.jpg", delivery.ThumbnailUrl);
+        }
+        finally
+        {
+            await service.StopAsync(CancellationToken.None);
+            service.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task ReleaseSaved_WhenLoneEpisodeMatchesBeforeItsSeriesExists_SendsItsCardWithCurrentMetadata()
+    {
+        var fakeTime = new FakeTimeProvider();
+        var config = BatchedMatchConfig();
+        var (videoProxy, releaseProxy, _, httpHandler, _, _, service) =
+            CreateHarness(() => config, timeProvider: fakeTime);
+        await service.StartAsync(CancellationToken.None);
+
+        try
+        {
+            var current = BatchVideo(101, 777, BatchSeries(55, 777, "Fool Night"), 1);
+            videoProxy.InvokeWithArguments = (method, args) =>
+                method.Name == nameof(IVideoService.GetVideoByID) && args is [101] ? current : null;
+
+            RaiseManualMatch(releaseProxy, BatchVideo(101, 777, null, null));
+            fakeTime.Advance(TimeSpan.FromSeconds(15));
+            await httpHandler.WaitForRequestCountAsync(1);
+
+            var delivery = Assert.Single(httpHandler.Deliveries);
+            Assert.StartsWith("Fool Night", delivery.Title, StringComparison.Ordinal);
+            Assert.Equal("Episode Matched", delivery.Description);
+        }
+        finally
+        {
+            await service.StopAsync(CancellationToken.None);
+            service.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task ReleaseSaved_WhenBufferedSeriesTurnsOutToBeAMovie_SendsIndividualMovieCards()
+    {
+        var fakeTime = new FakeTimeProvider();
+        var config = BatchedMatchConfig();
+        var (videoProxy, releaseProxy, _, httpHandler, _, _, service) =
+            CreateHarness(() => config, timeProvider: fakeTime);
+        await service.StartAsync(CancellationToken.None);
+
+        try
+        {
+            var movie = BatchSeries(66, 888, "Akira", AnimeType.Movie);
+            videoProxy.InvokeWithArguments = (method, args) =>
+                method.Name == nameof(IVideoService.GetVideoByID) && args is [int id] ? BatchVideo(id, 888, movie, 1) : null;
+
+            RaiseManualMatch(releaseProxy, BatchVideo(201, 888, null, null));
+            RaiseManualMatch(releaseProxy, BatchVideo(202, 888, null, null));
+            fakeTime.Advance(TimeSpan.FromSeconds(15));
+            await httpHandler.WaitForRequestCountAsync(2);
+
+            Assert.Equal(["Movie Matched", "Movie Matched"], httpHandler.DeliveredLabels);
+            Assert.All(httpHandler.Deliveries, delivery => Assert.StartsWith("Akira", delivery.Title, StringComparison.Ordinal));
+        }
+        finally
+        {
+            await service.StopAsync(CancellationToken.None);
+            service.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task ReleaseSaved_WhenRefreshFailsAtFlush_WarnsAndSendsTheSavedDetails()
+    {
+        var fakeTime = new FakeTimeProvider();
+        var config = BatchedMatchConfig();
+        var (videoProxy, releaseProxy, _, httpHandler, logger, _, service) =
+            CreateHarness(() => config, timeProvider: fakeTime);
+        await service.StartAsync(CancellationToken.None);
+
+        try
+        {
+            videoProxy.InvokeWithArguments = (method, _) => method.Name == nameof(IVideoService.GetVideoByID)
+                ? throw new InvalidOperationException("Database is closing")
+                : null;
+
+            // The untitled early match must not decide the summary's title.
+            RaiseManualMatch(releaseProxy, BatchVideo(301, 17617, null, null));
+            RaiseManualMatch(releaseProxy, BatchVideo(302, 17617, BatchSeries(42, 17617, "Frieren"), 2));
+            fakeTime.Advance(TimeSpan.FromSeconds(15));
+            await httpHandler.WaitForRequestCountAsync(1);
+
+            var delivery = Assert.Single(httpHandler.Deliveries);
+            Assert.StartsWith("Frieren", delivery.Title, StringComparison.Ordinal);
+            var warning = Assert.Single(logger.Entries, entry => entry.Level == LogLevel.Warning);
+            Assert.Contains("could not refresh", warning.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("Database is closing", warning.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            await service.StopAsync(CancellationToken.None);
+            service.Dispose();
+        }
+    }
+
+    private static MetiaConfiguration BatchedMatchConfig()
+    {
+        var config = AllEventsEnabledConfig();
+        config.Batching.Enabled = true;
+        config.Batching.WindowSeconds = 15;
+        config.Batching.MaxWaitSeconds = 60;
+        config.Batching.MinimumBatchSize = 2;
+        return config;
+    }
+
+    private static void RaiseManualMatch(EventRaisingProxy<IVideoReleaseService> releaseProxy, IVideo video) =>
+        releaseProxy.Raise(nameof(IVideoReleaseService.ReleaseSaved), new VideoReleaseSavedEventArgs
+        {
+            Video = video,
+            ReleaseInfo = ManualRelease(),
+        });
+
+    private static IShokoSeries BatchSeries(int id, int anidbId, string? title, AnimeType type = AnimeType.TV, IImage? poster = null) =>
+        StubWith<IShokoSeries>(new Dictionary<string, object?>
+        {
+            [nameof(IShokoSeries.LocalID)] = id,
+            [nameof(IShokoSeries.AnidbAnimeID)] = anidbId,
+            [nameof(IShokoSeries.Title)] = title,
+            [nameof(IShokoSeries.Type)] = type,
+            [nameof(IShokoSeries.PrimaryImage)] = poster,
+        });
+
+    private static IVideo BatchVideo(int id, int anidbId, IShokoSeries? series, int? episodeNumber, DateTime? importedAt = null) =>
+        StubWith<IVideo>(new Dictionary<string, object?>
+        {
+            [nameof(IVideo.LocalID)] = id,
+            [nameof(IVideo.ImportedAt)] = importedAt,
+            [nameof(IVideo.EarliestKnownName)] = $"file-{id}.mkv",
+            [nameof(IVideo.CrossReferences)] = new[]
+            {
+                StubWith<IVideoCrossReference>(new Dictionary<string, object?>
+                {
+                    [nameof(IVideoCrossReference.AnidbAnimeID)] = anidbId,
+                }),
+            },
+            [nameof(IVideo.Series)] = series is null ? [] : new[] { series },
+            [nameof(IVideo.Episodes)] = episodeNumber is null ? [] : new[]
+            {
+                StubWith<IShokoEpisode>(new Dictionary<string, object?>
+                {
+                    [nameof(IShokoEpisode.LocalID)] = 1000 + id,
+                    [nameof(IShokoEpisode.Type)] = EpisodeType.Episode,
+                    [nameof(IShokoEpisode.EpisodeNumber)] = episodeNumber,
+                }),
+            },
+        });
+
+    [Fact]
     public async Task StopAsync_WhenBatchingEnabled_FlushesPendingBatchBeforeShutdown()
     {
         var fakeTime = new FakeTimeProvider();
@@ -2279,6 +2476,7 @@ public partial class EventSubscriberServiceTests : IDisposable
     {
         private readonly Dictionary<string, Delegate?> _handlers = new();
         public Func<MethodInfo, object?>? InvokeMethod { get; set; }
+        public Func<MethodInfo, object?[]?, object?>? InvokeWithArguments { get; set; }
 
         public bool HasSubscribers(string eventName) =>
             _handlers.TryGetValue(eventName, out var handler) && handler is not null;
@@ -2294,7 +2492,7 @@ public partial class EventSubscriberServiceTests : IDisposable
             if (targetMethod is null)
                 return null;
             if (args is not [Delegate del])
-                return InvokeMethod?.Invoke(targetMethod);
+                return InvokeWithArguments is { } invoke ? invoke(targetMethod, args) : InvokeMethod?.Invoke(targetMethod);
 
             if (targetMethod.Name.StartsWith("add_", StringComparison.Ordinal))
             {

@@ -184,6 +184,34 @@ public partial class EventSubscriberServiceTests
     }
 
     [Fact]
+    public async Task BatchedDelivery_RefreshedMatchesRetryAndConfirmEveryMember()
+    {
+        var clock = new FakeTimeProvider();
+        using var db = OpenHistory(clock);
+        var config = AllEventsEnabledConfig();
+        config.Batching = new() { Enabled = true, MinimumBatchSize = 2 };
+        var (videos, events, _, http, _, _, service) = CreateHarness(() => config, timeProvider: clock,
+            baseline: StartHistory(db, clock), delay: (_, _) => Task.CompletedTask);
+        using var lifetime = service;
+        var imported = clock.GetUtcNow().UtcDateTime;
+        var series = BatchSeries(55, 777, "Fool Night");
+        videos.InvokeWithArguments = (method, args) =>
+            method.Name == nameof(IVideoService.GetVideoByID) && args is [int id] ? BatchVideo(id, 777, series, id, imported) : null;
+        await service.StartAsync(default);
+
+        http.Responses.Enqueue(HttpStatusCode.ServiceUnavailable);
+        foreach (var id in new[] { 1, 2, 1 })
+            RaiseManualMatch(events, BatchVideo(id, 777, null, null, imported));
+        Assert.Equal(2, Rows(db, "pending"));
+        await service.StopAsync(default);
+
+        Assert.Equal("2 Episodes Matched", Assert.Single(http.Deliveries).Description);
+        Assert.Equal(2, http.Attempts);
+        Assert.Equal(2, Rows(db, "receipts"));
+        Assert.Equal(0, Rows(db, "pending"));
+    }
+
+    [Fact]
     public async Task BatchedDelivery_SplitPostsConfirmIndependently()
     {
         var clock = new FakeTimeProvider();
