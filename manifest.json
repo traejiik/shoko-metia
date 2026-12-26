@@ -14,6 +14,24 @@
   "icon_url": "https://raw.githubusercontent.com/traejiik/shoko-metia/development/docs/assets/branding/metia-icon.svg",
   "releases": [
     {
+      "version": "1.3.1",
+      "tag": "v1.3.1",
+      "released_at": "2026-12-26T20:23:00.4225602Z",
+      "channel": "Stable",
+      "release_notes": "## What's Changed\n### Fixes\n* Include the first episodes of a new series in its batch summary by @traejiik in https://github.com/traejiik/shoko-metia/pull/18\n\n\n**Full Changelog**: https://github.com/traejiik/shoko-metia/compare/v1.3.0...v1.3.1",
+      "dependencies": [],
+      "archives": [
+        {
+          "runtime": "any",
+          "abstraction": "6.0.1",
+          "url": "https://github.com/traejiik/shoko-metia/releases/download/v1.3.1/Metia-v1.3.1-any.zip",
+          "checksum": "sha256:aa967a396f920ac318abc04e47316e2fa63c72f5127cfea844237ec30e438161",
+          "packed_size": 254357,
+          "unpacked_size": 618755
+        }
+      ]
+    },
+    {
       "version": "1.3.0",
       "tag": "v1.3.0",
       "released_at": "2026-12-17T19:05:53.51878Z",
