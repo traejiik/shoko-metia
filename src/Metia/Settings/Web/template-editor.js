@@ -679,7 +679,10 @@ function appendMarkdown(parent, text) {
  */
 function truncateText(text, maxLength) {
   if (text.length <= maxLength) return text;
-  return maxLength <= 3 ? text.slice(0, maxLength) : `${text.slice(0, maxLength - 3)}...`;
+  let cut = maxLength <= 3 ? maxLength : maxLength - 3;
+  // Never cut between the two halves of an emoji.
+  if (/[\uD800-\uDBFF]/.test(text.charAt(cut - 1))) cut -= 1;
+  return maxLength <= 3 ? text.slice(0, cut) : `${text.slice(0, cut)}...`;
 }
 
 /** The title becomes a link only for an http(s) URL, so a template can never produce a script URL. */

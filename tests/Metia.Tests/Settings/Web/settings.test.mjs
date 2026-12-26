@@ -2301,3 +2301,12 @@ test('a 401 while saving keeps the unsaved-changes badge hidden behind the API k
   assert.equal(byId.get('auth-panel').classList.contains('hidden'), false);
   assert.equal(byId.get('dirty-badge').classList.contains('hidden'), true);
 });
+
+test('preview truncation keeps an emoji at the cut whole', async () => {
+  const { byId } = await createLoadedTemplatesHarness();
+
+  // The 256-character title limit cuts at 253, between the two halves of the emoji.
+  fireInput(byId.get('template-title'), `${'a'.repeat(252)}\u{1F525}zzzz`);
+
+  assert.equal(byId.get('preview-title').textContent, `${'a'.repeat(252)}...`);
+});
