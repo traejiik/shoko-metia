@@ -434,7 +434,8 @@ function updateDirtyState() {
 }
 
 function refreshDirtyBadge() {
-  els.dirtyBadge.classList.toggle('hidden', !(state.settingsDirty || behaviourDirty() || isTemplatesDirty()));
+  const prompting = !els.authPanel.classList.contains('hidden');
+  els.dirtyBadge.classList.toggle('hidden', prompting || !(state.settingsDirty || behaviourDirty() || isTemplatesDirty()));
 }
 
 /** The batching settings apply only while batching is on, so they show only then. */

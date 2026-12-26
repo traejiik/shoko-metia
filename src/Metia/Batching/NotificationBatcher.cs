@@ -23,6 +23,7 @@ public sealed class NotificationBatcher<TItem> : IDisposable
     private readonly Action<Reservation?> _release;
     private readonly Func<Reservation, bool> _isCurrent;
     private readonly Func<IReadOnlyList<TItem>, NotificationEnvelope> _formatBatch;
+    private readonly Func<IReadOnlyList<TItem>, IReadOnlyList<TItem>>? _refresh;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger? _logger;
     private int _inFlightEmits;
@@ -51,7 +52,8 @@ public sealed class NotificationBatcher<TItem> : IDisposable
         Action<Reservation?> release,
         Func<Reservation, bool> isCurrent,
         TimeProvider? timeProvider = null,
-        ILogger? logger = null)
+        ILogger? logger = null,
+        Func<IReadOnlyList<TItem>, IReadOnlyList<TItem>>? refresh = null)
     {
         ArgumentNullException.ThrowIfNull(emit);
         ArgumentNullException.ThrowIfNull(formatBatch);
@@ -60,6 +62,7 @@ public sealed class NotificationBatcher<TItem> : IDisposable
         _release = release;
         _isCurrent = isCurrent;
         _formatBatch = formatBatch;
+        _refresh = refresh;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _logger = logger;
     }
@@ -224,16 +227,17 @@ public sealed class NotificationBatcher<TItem> : IDisposable
     {
         try
         {
-            var current = new List<TItem>();
+            var active = new List<TItem>();
             foreach (var item in batch.Items)
             {
                 if (item.Owner is not { } owner || _isCurrent(owner))
-                    current.Add(item);
+                    active.Add(item);
                 else
                     _release(owner);
             }
 
-            if (current.Count >= batch.MinimumBatchSize)
+            var current = active.Count > 0 && _refresh is not null ? _refresh(active) : active;
+            if (current.Count >= batch.MinimumBatchSize && current.All(item => item.CanSummarize))
             {
                 NotificationEnvelope? envelope = null;
                 try

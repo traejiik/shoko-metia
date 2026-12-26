@@ -156,11 +156,11 @@ public sealed partial class TokenMapBuilder
         if (items.Count == 0)
             throw new ArgumentException("Batch must contain at least one episode item.", nameof(items));
 
-        var first = items[0];
+        var source = EpisodeBatchItem.SelectSeriesSource(items);
         var tokens = new Dictionary<string, string?>(StringComparer.Ordinal);
-        if (first.SeriesTokens is not null)
+        if (source.SeriesTokens is not null)
         {
-            foreach (var (key, value) in first.SeriesTokens)
+            foreach (var (key, value) in source.SeriesTokens)
             {
                 if ((key.StartsWith("series.", StringComparison.Ordinal)
                         || key.StartsWith("link.", StringComparison.Ordinal)
@@ -232,7 +232,7 @@ public sealed partial class TokenMapBuilder
         SetIfNotEmpty(
             tokens,
             "embed.url",
-            BuildWebUiUrl(shokoWebUiBaseUrl, SeriesAddedLinkOrder, first.SeriesId, null, null));
+            BuildWebUiUrl(shokoWebUiBaseUrl, SeriesAddedLinkOrder, source.SeriesId > 0 ? source.SeriesId : null, null, null));
 
         return tokens;
     }
