@@ -536,7 +536,6 @@ public static class DiscordEmbedFormatter
     {
         var escapedName = string.Concat(name.Trim().Select(c => c is '\\' or '*' or '_' or '~' or '`' or '[' or ']'
             ? $"\\{c}" : c.ToString()));
-        var boldName = $"**{TemplateRenderer.Truncate(escapedName, TemplateRenderer.MaxFieldValueLength - 4)}**";
         var fields = new List<DiscordEmbedField>(4);
         AddFieldIfNotEmpty(fields, "Plugin", escapedName, inline: true);
         AddFieldIfNotEmpty(fields, "Version", version.ToString(), inline: true);
@@ -544,9 +543,7 @@ public static class DiscordEmbedFormatter
         if (releaseUrl is not null)
             AddFieldIfNotEmpty(fields, "Release", $"[Full release notes]({releaseUrl})");
 
-        var action = updated ? "updated" : "installed";
-        var description = $"{boldName} has been {action}.";
-        return BuildEnvelope(updated ? "Plugin Updated" : "Plugin Installed", ColorBlue, instanceName, fields, description);
+        return BuildEnvelope(updated ? "Plugin Updated" : "Plugin Installed", ColorBlue, instanceName, fields);
     }
 
     internal static string? ResolvePluginReleaseUrl(string? repositoryUrl, string? tag)

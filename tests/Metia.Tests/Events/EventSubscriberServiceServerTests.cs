@@ -145,7 +145,8 @@ public partial class EventSubscriberServiceTests
         var version = new Version(1, 2, 0);
         var full = DiscordEmbedFormatter.FormatPluginInstalled("Example Plugin", version, true, new string('x', 1100), null);
         var embed = Assert.Single(full.Payload.Embeds!);
-        Assert.Equal("**Example Plugin** has been updated.", embed.Description);
+        Assert.Equal("Plugin Updated", embed.Title);
+        Assert.Null(embed.Description);
         Assert.Equal("Example Plugin", Assert.Single(embed.Fields!, field => field.Name == "Plugin").Value);
         Assert.Equal("1.2.0", Assert.Single(embed.Fields!, field => field.Name == "Version").Value);
         var changelog = Assert.Single(embed.Fields!, field => field.Name == "Changelog");
@@ -153,7 +154,10 @@ public partial class EventSubscriberServiceTests
         Assert.EndsWith("...", changelog.Value);
 
         var absent = DiscordEmbedFormatter.FormatPluginInstalled("Example Plugin", version, false, " ", null);
-        Assert.DoesNotContain(Assert.Single(absent.Payload.Embeds!).Fields!, field => field.Name == "Changelog");
+        var installed = Assert.Single(absent.Payload.Embeds!);
+        Assert.Equal("Plugin Installed", installed.Title);
+        Assert.Null(installed.Description);
+        Assert.DoesNotContain(installed.Fields!, field => field.Name == "Changelog");
     }
 
     private static LocalPluginInfo RegisteredPlugin(Guid packageId, Version version) => new()
